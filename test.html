@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor test page (temporary)</title>
+<style>
+:root{--bg:#0b0c0e;--card:#15171a;--bd:#3a3220;--gold:#d4af37;--tx:#f1e7c6;--mut:#a89f86;--r:#ef4444;--g:#22a06b;--o:#f59e0b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:860px;margin:auto;padding:18px 16px 40px;display:grid;gap:14px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:22px;color:#f3dc92}h1 small{font-size:12px;color:var(--mut);border:1px solid var(--bd);border-radius:99px;padding:2px 9px;margin-left:6px;vertical-align:middle}
+.sub{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px 16px}
+.card h2{margin:0 0 10px;font-size:15px;color:#f3dc92}
+.pill{border:1px solid var(--bd);border-radius:99px;padding:4px 12px;font-size:13px;display:inline-flex;gap:7px;align-items:center}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--r)}.pill.ok i{background:var(--g)}
+button{font:inherit;border:1px solid #79602a;background:#1d1a12;color:var(--tx);border-radius:9px;padding:7px 13px;cursor:pointer}
+button:hover{background:#292414}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+a.btn{display:inline-block;text-decoration:none;font:inherit;border:1px solid #79602a;background:#1d1a12;color:var(--tx);border-radius:9px;padding:7px 13px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.switch{display:inline-flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
+.switch input{width:20px;height:20px;accent-color:var(--gold)}
+.state{font-size:13px;color:var(--mut)}.state.on{color:var(--o);font-weight:700}
+.row{display:grid;grid-template-columns:150px 1fr 90px;gap:12px;align-items:center;margin:9px 0}
+.row input[type=range]{width:100%;accent-color:var(--gold)}
+.row input[type=number]{width:90px;padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:#0f1012;color:var(--tx);font:inherit}
+.pre{display:flex;flex-wrap:wrap;gap:8px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--bd)}
+td{padding:7px 8px;border-bottom:1px solid #2a2418;font-variant-numeric:tabular-nums}
+.alert{color:var(--r);font-weight:800}.okc{color:var(--g)}
+@media(max-width:560px){.row{grid-template-columns:1fr 80px}.row label{grid-column:1/-1}}
+</style></head>
+<body><main>
+<header>
+ <h1>Sensor test page <small>TEMPORARY</small></h1>
+ <div class="bar"><span class="pill" id="conn"><i></i><span>Dashboard not found</span></span><a class="btn" href="index.html" target="rover-dash">Open dashboard</a></div>
+</header>
+<p class="sub">Keep the dashboard open in another tab. Anything you change here is used by the dashboard as the sensor readings, so you can test charts, alerts and history. Closing this page switches manual mode off again. Delete <b>test.html</b> and <b>testlink.js</b> when the real kit is connected.</p>
+
+<section class="card"><h2>Manual mode</h2>
+ <div class="bar"><label class="switch"><input type="checkbox" id="on"> Use these values on the dashboard</label>
+ <label class="switch" style="font-weight:400"><input type="checkbox" id="noise"> Add small random noise (about 2 %)</label>
+ <button id="send">Send reading now</button></div>
+ <div class="state" id="state" style="margin-top:8px">Off: the dashboard shows its normal readings</div>
+</section>
+
+<section class="card"><h2>Sensor values</h2><div id="rows"></div></section>
+
+<section class="card"><h2>Presets</h2><div class="pre" id="pre"></div></section>
+
+<section class="card"><h2>What the dashboard is showing now</h2>
+ <table><thead><tr><th>Sensor</th><th>You set</th><th>Dashboard reading</th><th>Safety limit</th></tr></thead><tbody id="mirror"></tbody></table>
+ <div class="sub" id="seen" style="margin-top:8px">Waiting for the dashboard…</div>
+</section>
+</main>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const SENS = [
+    { k: 'temp', n: 'Temperature', u: '°C', min: -10, max: 80, step: 0.1, v: 28.5, bad: v => v >= 40, lim: '40 °C or more' },
+    { k: 'hum', n: 'Humidity', u: '%', min: 0, max: 100, step: 1, v: 62, bad: v => v >= 85, lim: '85 % or more' },
+    { k: 'gas', n: 'Gas / smoke', u: 'ppm', min: 0, max: 1000, step: 1, v: 120, bad: v => v >= 150, lim: '150 ppm or more' },
+    { k: 'lux', n: 'Light', u: 'lux', min: 0, max: 5000, step: 10, v: 420, bad: null, lim: 'none' },
+    { k: 'aqi', n: 'Air quality', u: 'AQI', min: 0, max: 500, step: 1, v: 75, bad: v => v >= 120, lim: '120 or more' }
+  ];
+  const PRESETS = {
+    'Normal': { temp: 28.5, hum: 62, gas: 120, lux: 420, aqi: 75 },
+    'Gas leak': { temp: 29, hum: 60, gas: 260, lux: 400, aqi: 170 },
+    'Too hot': { temp: 46, hum: 40, gas: 110, lux: 900, aqi: 80 },
+    'Very humid': { temp: 30, hum: 93, gas: 115, lux: 300, aqi: 90 },
+    'Dark tunnel': { temp: 26, hum: 75, gas: 140, lux: 5, aqi: 95 }
+  };
+  const st = { on: false, noise: false, v: {} }; SENS.forEach(s => st.v[s.k] = s.v);
+  try { const o = JSON.parse(localStorage.getItem('rover-test-state')); if (o && o.v) SENS.forEach(s => { if (isFinite(+o.v[s.k])) st.v[s.k] = +o.v[s.k]; }); } catch (e) { }
+  let touched = false, lastSeen = 0, lastPacket = null, timer = null;
+
+  /* ---- link to the dashboard tab (BroadcastChannel, with a localStorage fallback) ---- */
+  const seen = new Set(); let bc = null; try { bc = new BroadcastChannel('rover-test'); } catch (e) { }
+  const uid = () => Math.random().toString(36).slice(2);
+  function send(m) { m.id = uid(); seen.add(m.id); if (bc) bc.postMessage(m); try { localStorage.setItem('rover-test-msg', JSON.stringify(m)); } catch (e) { } }
+  function got(m) { if (!m || !m.id || seen.has(m.id)) return; seen.add(m.id); if (seen.size > 200) seen.delete(seen.values().next().value); onMsg(m); }
+  if (bc) bc.onmessage = e => got(e.data);
+  addEventListener('storage', e => { if (e.key === 'rover-test-msg' && e.newValue) { try { got(JSON.parse(e.newValue)); } catch (_) { } } });
+
+  function sendState(push) { send({ type: 'set', on: st.on, noise: st.noise, v: st.v, push: !!push }); }
+  function later() { clearTimeout(timer); timer = setTimeout(() => sendState(true), 200); }
+  function save() { try { localStorage.setItem('rover-test-state', JSON.stringify({ v: st.v })); } catch (e) { } }
+
+  /* ---- controls ---- */
+  const inp = {};
+  SENS.forEach(s => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('label'); lab.textContent = s.n + ' (' + s.u + ')'; lab.htmlFor = 'n-' + s.k;
+    const r = document.createElement('input'); r.type = 'range'; r.min = s.min; r.max = s.max; r.step = s.step; r.value = st.v[s.k]; r.setAttribute('aria-label', s.n + ' slider');
+    const n = document.createElement('input'); n.type = 'number'; n.id = 'n-' + s.k; n.min = s.min; n.max = s.max; n.step = s.step; n.value = st.v[s.k];
+    r.oninput = () => setVal(s.k, r.value); n.onchange = () => setVal(s.k, n.value);
+    inp[s.k] = { r, n }; row.appendChild(lab); row.appendChild(r); row.appendChild(n); $('rows').appendChild(row);
+  });
+  function setVal(k, val, quiet) {
+    const s = SENS.find(a => a.k === k); val = Math.max(s.min, Math.min(s.max, +val)); if (!isFinite(val)) return;
+    st.v[k] = val; inp[k].r.value = val; inp[k].n.value = val; touched = true; save(); render(); if (!quiet && st.on) later();
+  }
+  function setOn(v) { st.on = v; $('on').checked = v; touched = true; sendState(v); render(); }
+  $('on').onchange = () => setOn($('on').checked);
+  $('noise').onchange = () => { st.noise = $('noise').checked; touched = true; if (st.on) sendState(true); };
+  $('send').onclick = () => sendState(true);
+  Object.keys(PRESETS).forEach(name => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => { Object.keys(PRESETS[name]).forEach(k => setVal(k, PRESETS[name][k], true)); st.on = true; $('on').checked = true; sendState(true); render(); };
+    $('pre').appendChild(b);
+  });
+
+  /* ---- dashboard feedback ---- */
+  function onMsg(m) {
+    if (m.type !== 'packet' && m.type !== 'pong' && m.type !== 'ready') return;
+    lastSeen = Date.now();
+    if (m.type === 'ready') { sendState(false); return; }
+    if (m.p) lastPacket = m.p;
+    if (m.s && !touched) {           /* adopt the dashboard's current state when this page was just opened */
+      st.on = !!m.s.on; st.noise = !!m.s.noise; $('on').checked = st.on; $('noise').checked = st.noise;
+      SENS.forEach(s => { if (isFinite(+m.s.v[s.k])) { st.v[s.k] = +m.s.v[s.k]; inp[s.k].r.value = st.v[s.k]; inp[s.k].n.value = st.v[s.k]; } });
+      touched = true;
+    }
+    render();
+  }
+  function render() {
+    const alive = Date.now() - lastSeen < 7000;
+    $('conn').className = 'pill' + (alive ? ' ok' : ''); $('conn').lastChild.textContent = alive ? 'Dashboard connected' : 'Dashboard not found (open it in another tab)';
+    $('state').textContent = st.on ? 'ON: the dashboard uses the values below for every reading' : 'Off: the dashboard shows its normal readings'; $('state').className = 'state' + (st.on ? ' on' : '');
+    const tb = $('mirror'); tb.textContent = '';
+    SENS.forEach(s => {
+      const tr = document.createElement('tr'), shown = lastPacket ? lastPacket[s.k] : null, bad = s.bad && shown != null && s.bad(+shown);
+      [s.n, st.v[s.k] + ' ' + s.u, shown == null ? '—' : shown + ' ' + s.u + (bad ? '  ALERT' : ''), s.lim].forEach((t, i) => {
+        const td = document.createElement('td'); td.textContent = t; if (i === 2 && bad) td.className = 'alert'; tr.appendChild(td);
+      }); tb.appendChild(tr);
+    });
+    $('seen').textContent = lastPacket ? `Latest dashboard reading at ${lastPacket.t}${lastPacket.manual ? ' (manual values)' : ' (normal readings)'}` : 'Waiting for the dashboard…';
+  }
+  addEventListener('pagehide', () => send({ type: 'bye' }));
+  setInterval(() => { send({ type: 'hello' }); render(); }, 3000);
+  send({ type: 'hello' }); render();
+})();
+</script>
+</body></html>
