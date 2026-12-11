@@ -140,7 +140,7 @@ function updateTopbarAndBanner() {
     signInBtn.hidden = true;
   } else if (mode === 'cloud' && APP_STATE.cloudConfigured === false) {
     bar.hidden = false;
-    txt.textContent = 'CLOUD BACKEND NOT CONFIGURED — Add SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DEVICE_ID, and DEVICE_TOKEN in Vercel Project Settings, or switch to Mode A (Local LAN) in Device Configuration.';
+    txt.textContent = 'CLOUD BACKEND NOT CONFIGURED — Add your Supabase project URL/keys and device credentials in Vercel Project Settings (see .env.example), or switch to Mode A (Local LAN) in Device Configuration.';
     signInBtn.hidden = true;
   } else if (mode === 'cloud' && !APP_STATE.auth.authenticated) {
     bar.hidden = false;
