@@ -1,0 +1,20 @@
+# Dependencies & build
+node_modules/
+.vercel/
+.next/
+dist/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Firmware local credentials (never commit Wi-Fi passwords or device tokens)
+firmware/**/secrets.h
+firmware/**/arduino_secrets.h
+**/secrets.h
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

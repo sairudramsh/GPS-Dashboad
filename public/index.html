@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>RAVEN — Robotic Environmental Monitoring System</title>
+  <meta name="description" content="RAVEN — GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <!-- Persistent Safety Banner -->
+  <div id="alertBanner" class="alert-banner" role="alert" aria-live="assertive" hidden>
+    <span class="alert-icon">!</span>
+    <div class="alert-copy">
+      <strong id="alertTitle">SAFETY ALERT</strong>
+      <span id="alertMessage">Check telemetry status.</span>
+    </div>
+    <button id="dismissAlert" type="button" class="icon-btn" aria-label="Dismiss alert">×</button>
+  </div>
+
+  <!-- Toast Notification Region -->
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="brand-block">
+        <div class="brand-crest" aria-hidden="true">
+          <svg viewBox="0 0 40 40" width="34" height="34" fill="none">
+            <polygon points="20,2 37,11 37,29 20,38 3,29 3,11" stroke="#d4af37" stroke-width="1.8" fill="#0c1322"/>
+            <path d="M11 26 L20 10 L29 26 L20 21 Z" fill="#22d3ee" opacity="0.9"/>
+            <circle cx="20" cy="21" r="2.2" fill="#d4af37"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">RAVEN</span>
+          <span class="brand-sub">ROBOTIC ENV MONITOR</span>
+        </div>
+        <button id="closeSidebar" type="button" class="icon-btn mobile-only" aria-label="Close navigation">×</button>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-nav="overview" type="button"><span class="nav-dot"></span><span>Overview</span></button>
+        <button class="nav-item" data-nav="monitoring" type="button"><span class="nav-dot"></span><span>Live Monitoring</span></button>
+        <button class="nav-item" data-nav="gps" type="button"><span class="nav-dot"></span><span>GPS Navigation</span></button>
+        <button class="nav-item" data-nav="control" type="button"><span class="nav-dot"></span><span>Robot Control</span></button>
+        <button class="nav-item" data-nav="camera" type="button"><span class="nav-dot"></span><span>Camera Monitoring</span></button>
+        <button class="nav-item" data-nav="analytics" type="button"><span class="nav-dot"></span><span>Environmental Analytics</span></button>
+        <button class="nav-item" data-nav="history" type="button"><span class="nav-dot"></span><span>Mission History</span></button>
+        <button class="nav-item" data-nav="diagnostics" type="button"><span class="nav-dot"></span><span>System Diagnostics</span></button>
+        <button class="nav-item" data-nav="device" type="button"><span class="nav-dot"></span><span>Device Configuration</span></button>
+        <button class="nav-item" data-nav="settings" type="button"><span class="nav-dot"></span><span>Settings</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-mode-box">
+          <span class="muted-label">Operating Mode</span>
+          <strong id="sidebarModeLabel">REMOTE CLOUD</strong>
+        </div>
+        <button id="openAboutBtn" type="button" class="btn btn-ghost btn-sm full-width">About Project &amp; Hardware</button>
+      </div>
+    </aside>
+
+    <!-- Mobile Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebar" type="button" class="icon-btn mobile-only" aria-label="Open navigation">☰</button>
+          <div>
+            <div class="page-eyebrow">RAVEN COMMAND CENTRE</div>
+            <h1 id="pageTitle" class="page-title">Overview</h1>
+          </div>
+        </div>
+
+        <div class="topbar-status">
+          <span class="status-pill" id="hdrModePill" title="Explicit connection mode">
+            <span class="dot"></span><span id="hdrModeText">CLOUD</span>
+          </span>
+          <span class="status-pill" id="hdrEspPill">
+            <span class="dot"></span><span id="hdrEspText">ROBOT OFFLINE</span>
+          </span>
+          <span class="status-pill" id="hdrGpsPill">
+            <span class="dot"></span><span id="hdrGpsText">GPS SIGNAL LOST</span>
+          </span>
+          <span class="status-pill" id="hdrMissionPill">
+            <span class="dot"></span><span id="hdrMissionText">MISSION: IDLE</span>
+          </span>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="hdrClock" class="clock-chip">--:--:--</span>
+          <button id="notifBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Notifications">
+            Alerts <span id="notifCount" class="badge">0</span>
+          </button>
+          <button id="fullscreenBtn" type="button" class="btn btn-ghost btn-sm" title="Toggle fullscreen">Fullscreen</button>
+          <button id="authBtn" type="button" class="btn btn-gold btn-sm">Sign In</button>
+        </div>
+      </header>
+
+      <!-- Notification Popover -->
+      <div id="notifPanel" class="notif-panel" hidden>
+        <div class="notif-head">
+          <strong>Recent Alerts &amp; Events</strong>
+          <button id="clearNotifBtn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+        </div>
+        <div id="notifList" class="notif-list"></div>
+      </div>
+
+      <!-- Setup / Mode Banner when Cloud Not Configured or Offline -->
+      <div id="modeNoticeBar" class="mode-notice" hidden>
+        <span id="modeNoticeText"></span>
+        <div class="mode-notice-actions">
+          <button id="noticeGoConfig" type="button" class="btn btn-ghost btn-xs">Device Config</button>
+          <button id="noticeSignIn" type="button" class="btn btn-gold btn-xs" hidden>Sign In</button>
+        </div>
+      </div>
+
+      <!-- Views Container -->
+      <main class="content">
+        <!-- 1. OVERVIEW -->
+        <section class="view active" data-view="overview">
+          <div class="kpi-grid" id="overviewKpis">
+            <div class="kpi-card"><span class="kpi-label">Robot Link</span><strong class="kpi-val" id="kpiLink">OFFLINE</strong><small class="kpi-sub" id="kpiLinkSub">No telemetry</small></div>
+            <div class="kpi-card"><span class="kpi-label">Temperature</span><strong class="kpi-val" id="kpiTemp">—</strong><small class="kpi-sub" id="kpiTempSub">DHT11 · GPIO 4</small></div>
+            <div class="kpi-card"><span class="kpi-label">Humidity</span><strong class="kpi-val" id="kpiHum">—</strong><small class="kpi-sub" id="kpiHumSub">DHT11 · GPIO 4</small></div>
+            <div class="kpi-card"><span class="kpi-label">MQ-135 Gas %</span><strong class="kpi-val" id="kpiGas">—</strong><small class="kpi-sub" id="kpiGasSub">Relative · GPIO 36</small></div>
+            <div class="kpi-card"><span class="kpi-label">Soil Moisture</span><strong class="kpi-val" id="kpiSoil">—</strong><small class="kpi-sub" id="kpiSoilSub">Capacitive · GPIO 39</small></div>
+            <div class="kpi-card"><span class="kpi-label">GPS Satellites</span><strong class="kpi-val" id="kpiSat">—</strong><small class="kpi-sub" id="kpiSatSub">NEO-6M · RX16/TX17</small></div>
+            <div class="kpi-card"><span class="kpi-label">Front Obstacle</span><strong class="kpi-val" id="kpiFront">—</strong><small class="kpi-sub" id="kpiFrontSub">HC-SR04 · 25 cm limit</small></div>
+            <div class="kpi-card"><span class="kpi-label">Rear Obstacle</span><strong class="kpi-val" id="kpiRear">—</strong><small class="kpi-sub" id="kpiRearSub">HC-SR04 · 25 cm limit</small></div>
+            <div class="kpi-card"><span class="kpi-label">Wi-Fi RSSI</span><strong class="kpi-val" id="kpiRssi">—</strong><small class="kpi-sub" id="kpiRssiSub">ESP32-WROOM-32</small></div>
+            <div class="kpi-card"><span class="kpi-label">Navigation</span><strong class="kpi-val" id="kpiNav">IDLE</strong><small class="kpi-sub" id="kpiNavSub">Course-based GPS</small></div>
+          </div>
+
+          <div class="grid-2-1">
+            <article class="panel rover-panel">
+              <div class="panel-head">
+                <div>
+                  <h2>3D Hardware Platform Twin</h2>
+                  <p class="panel-sub">ESP32 DevKit V1 · 2× L298N · 4× DC Motors · NEO-6M · 2× HC-SR04 · DHT11 · MQ-135 · Soil · ESP32-CAM</p>
+                </div>
+                <div class="panel-actions">
+                  <button id="reset3dBtn" type="button" class="btn btn-ghost btn-xs">Reset View</button>
+                </div>
+              </div>
+              <div class="rover3d-stage">
+                <div id="rover3dHost" aria-label="Interactive 3D hardware model of the rover"></div>
+                <div class="rover3d-overlay">
+                  <span>Drag to orbit · Scroll to zoom · Double-click to reset</span>
+                  <span id="rover3dStatus" class="mono">STATUS: OFFLINE</span>
+                </div>
+              </div>
+              <p class="honest-note">Status indicators reflect actual received obstacle &amp; GPS telemetry. Mechanical animation is not a live motor-RPM simulation.</p>
+            </article>
+
+            <div class="stack-col">
+              <article class="panel emergency-panel">
+                <div class="panel-head">
+                  <h2>Quick Safety &amp; Emergency Stop</h2>
+                </div>
+                <p class="panel-sub">Sends immediate stop command to the ESP32. Does not replace physical battery cutoff.</p>
+                <button id="overviewEstopBtn" type="button" class="btn btn-danger btn-lg full-width">■ EMERGENCY STOP</button>
+                <div class="estop-state-row">
+                  <span>Stop State:</span>
+                  <strong id="overviewEstopState">READY</strong>
+                </div>
+                <button id="overviewEstopReset" type="button" class="btn btn-ghost btn-sm full-width" hidden>↻ Reset Emergency Stop Lock</button>
+              </article>
+
+              <article class="panel">
+                <div class="panel-head">
+                  <h2>Active Mission &amp; Network</h2>
+                </div>
+                <dl class="kv-list">
+                  <div><dt>Mode</dt><dd id="ovMode">Remote Cloud</dd></div>
+                  <div><dt>Last Telemetry</dt><dd id="ovLastSeen">Never</dd></div>
+                  <div><dt>Uptime</dt><dd id="ovUptime">—</dd></div>
+                  <div><dt>Mission State</dt><dd id="ovMissionState">idle</dd></div>
+                  <div><dt>Waypoints</dt><dd id="ovWaypoints">0 / 0</dd></div>
+                  <div><dt>Motion</dt><dd id="ovMotion">S (STOP)</dd></div>
+                </dl>
+              </article>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <h2>Latest Sensor Activity</h2>
+                <button type="button" class="btn btn-ghost btn-xs" data-goto-view="monitoring">Open Live View</button>
+              </div>
+              <div class="chart-box"><canvas id="ovEnvChart"></canvas></div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <h2>Recent Alerts &amp; Robot Events</h2>
+                <button type="button" class="btn btn-ghost btn-xs" data-goto-view="history">All Events</button>
+              </div>
+              <div id="ovEventFeed" class="event-feed empty-state">No events recorded yet.</div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 2. LIVE MONITORING -->
+        <section class="view" data-view="monitoring">
+          <div class="sensor-cards-grid">
+            <article class="panel sensor-detail-card">
+              <div class="panel-head">
+                <h2>Temperature (DHT11)</h2>
+                <span class="state-pill" id="monTempStatus">UNAVAILABLE</span>
+              </div>
+              <div class="sensor-big" id="monTempVal">—</div>
+              <div class="sensor-meta">
+                <span>Min: <strong id="monTempMin">—</strong></span>
+                <span>Max: <strong id="monTempMax">—</strong></span>
+                <span>Updated: <strong id="monTempTime">—</strong></span>
+              </div>
+              <div id="monTempLastValid" class="last-valid"></div>
+            </article>
+
+            <article class="panel sensor-detail-card">
+              <div class="panel-head">
+                <h2>Humidity (DHT11)</h2>
+                <span class="state-pill" id="monHumStatus">UNAVAILABLE</span>
+              </div>
+              <div class="sensor-big" id="monHumVal">—</div>
+              <div class="sensor-meta">
+                <span>Trend: <strong id="monHumTrend">—</strong></span>
+                <span>Min/Max: <strong id="monHumRange">—</strong></span>
+                <span>Updated: <strong id="monHumTime">—</strong></span>
+              </div>
+              <div id="monHumLastValid" class="last-valid"></div>
+            </article>
+
+            <article class="panel sensor-detail-card">
+              <div class="panel-head">
+                <h2>Gas &amp; Air Quality (MQ-135)</h2>
+                <span class="state-pill" id="monGasStatus">UNAVAILABLE</span>
+              </div>
+              <div class="sensor-big" id="monGasVal">—</div>
+              <div class="sensor-meta">
+                <span>Raw ADC: <strong id="monGasRaw">—</strong></span>
+                <span>Voltage: <strong id="monGasVolt">—</strong></span>
+                <span>Relative: <strong id="monGasPct">—</strong></span>
+              </div>
+              <p class="honest-note">Reports raw ADC, voltage &amp; relative percentage only — NOT calibrated ppm, AQI, or certified gas safety detection.</p>
+            </article>
+
+            <article class="panel sensor-detail-card">
+              <div class="panel-head">
+                <h2>Soil Moisture (Capacitive)</h2>
+                <span class="state-pill" id="monSoilStatus">UNAVAILABLE</span>
+              </div>
+              <div class="sensor-big" id="monSoilVal">—</div>
+              <div class="sensor-meta">
+                <span>Raw ADC: <strong id="monSoilRaw">—</strong></span>
+                <span>Condition: <strong id="monSoilCond">—</strong></span>
+                <span>Updated: <strong id="monSoilTime">—</strong></span>
+              </div>
+              <p class="honest-note">Mapped from firmware dry (3000) / wet (1300) ADC bounds. Thresholds require project-specific soil calibration.</p>
+            </article>
+          </div>
+
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head"><h2>Temperature &amp; Humidity Trend</h2></div>
+              <div class="chart-box"><canvas id="monTempHumChart"></canvas></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><h2>MQ-135 Gas % &amp; Soil Moisture % Trend</h2></div>
+              <div class="chart-box"><canvas id="monGasSoilChart"></canvas></div>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Environmental Telemetry History</h2>
+                <p class="panel-sub" id="monHistCount">0 valid readings captured</p>
+              </div>
+              <div class="panel-actions">
+                <button id="monExportCsvBtn" type="button" class="btn btn-gold btn-sm">Export CSV</button>
+                <button id="monClearHistBtn" type="button" class="btn btn-ghost btn-sm">Clear Local Buffer</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time</th><th>Temp °C</th><th>Hum %</th><th>Gas Raw</th><th>Gas V</th><th>Gas %</th><th>Soil Raw</th><th>Soil %</th><th>Front cm</th><th>Rear cm</th>
+                  </tr>
+                </thead>
+                <tbody id="monHistBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- 3. GPS NAVIGATION -->
+        <section class="view" data-view="gps">
+          <div class="grid-2-1">
+            <article class="panel map-panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Interactive GPS Navigation &amp; Waypoint Planner</h2>
+                  <p class="panel-sub">Leaflet + OpenStreetMap · Max 20 waypoints · Straight-line course navigation</p>
+                </div>
+                <span class="state-pill" id="gpsStateBadge">GPS SIGNAL LOST</span>
+              </div>
+
+              <div class="map-toolbar">
+                <button id="mapPickBtn" type="button" class="btn btn-ghost btn-sm">Click Map: Add Waypoint</button>
+                <label class="check-inline"><input type="checkbox" id="mapFollowRobot" checked> Follow robot</label>
+                <label class="check-inline"><input type="checkbox" id="mapReturnHome"> Return home (home=1)</label>
+                <button id="mapCenterRobotBtn" type="button" class="btn btn-ghost btn-sm">Center on Robot</button>
+              </div>
+
+              <div class="manual-coord-row">
+                <input id="manualLat" type="number" step="0.000001" placeholder="Latitude (e.g. 17.441200)" aria-label="Latitude">
+                <input id="manualLng" type="number" step="0.000001" placeholder="Longitude (e.g. 78.391000)" aria-label="Longitude">
+                <button id="addCoordBtn" type="button" class="btn btn-ghost btn-sm">Add Waypoint</button>
+                <button id="clearWpsBtn" type="button" class="btn btn-ghost btn-sm">Clear All</button>
+              </div>
+
+              <div id="gpsMap" class="gps-map" aria-label="OpenStreetMap rover navigation map"></div>
+
+              <p class="honest-note">
+                Technical note: NEO-6M GPS has no compass/magnetometer. The ESP32 determines heading from GPS course while driving forward above 0.8 km/h and executes timed turns (~3 m arrival radius). Waypoint segments are straight-line targets, not road-following autonomous driving.
+              </p>
+            </article>
+
+            <div class="stack-col">
+              <article class="panel">
+                <div class="panel-head"><h2>Live GPS &amp; Mission Telemetry</h2></div>
+                <dl class="kv-list">
+                  <div><dt>GPS Validity</dt><dd id="gpsValidTxt">false</dd></div>
+                  <div><dt>Latitude</dt><dd id="gpsLatTxt" class="mono">—</dd></div>
+                  <div><dt>Longitude</dt><dd id="gpsLngTxt" class="mono">—</dd></div>
+                  <div><dt>Satellites</dt><dd id="gpsSatTxt">0</dd></div>
+                  <div><dt>Speed</dt><dd id="gpsSpeedTxt">0.0 km/h</dd></div>
+                  <div><dt>Altitude</dt><dd id="gpsAltTxt">0.0 m</dd></div>
+                  <div><dt>Course Heading</dt><dd id="gpsHeadingTxt">Unavailable</dd></div>
+                  <div><dt>Mission State</dt><dd id="gpsNavStateTxt">idle</dd></div>
+                  <div><dt>Target Waypoint</dt><dd id="gpsTargetTxt">—</dd></div>
+                  <div><dt>Distance / Bearing</dt><dd id="gpsDistBearTxt">—</dd></div>
+                  <div><dt>Progress</dt><dd id="gpsProgressTxt">0 reached / 0 total</dd></div>
+                </dl>
+              </article>
+
+              <article class="panel">
+                <div class="panel-head">
+                  <h2>Planned Waypoints (<span id="wpCountLabel">0</span>/20)</h2>
+                </div>
+                <ol id="wpList" class="wp-list"></ol>
+                <div class="btn-stack">
+                  <button id="startGotoBtn" type="button" class="btn btn-cyan btn-sm full-width">Start Single Destination (/goto)</button>
+                  <button id="startRouteBtn" type="button" class="btn btn-gold btn-sm full-width">Start Multi-Waypoint Route (/route)</button>
+                  <button id="cancelMissionBtn" type="button" class="btn btn-danger btn-sm full-width">Cancel Mission (/cancel)</button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. ROBOT CONTROL -->
+        <section class="view" data-view="control">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Directional Drive Control</h2>
+                  <p class="panel-sub">Press &amp; hold to drive · Release sends STOP · Keyboard: W/A/S/D or Arrows, Space = Stop</p>
+                </div>
+                <span class="state-pill" id="ctrlMotionPill">STOPPED (S)</span>
+              </div>
+
+              <div class="dpad-wrap">
+                <div class="dpad" role="group" aria-label="Robot directional controls">
+                  <button type="button" class="dpad-btn dpad-f" data-dir="F">▲<span>FORWARD (W)</span></button>
+                  <button type="button" class="dpad-btn dpad-l" data-dir="L">◄<span>LEFT (A)</span></button>
+                  <button type="button" class="dpad-btn dpad-s" data-dir="S">■<span>STOP (Space)</span></button>
+                  <button type="button" class="dpad-btn dpad-r" data-dir="R">►<span>RIGHT (D)</span></button>
+                  <button type="button" class="dpad-btn dpad-b" data-dir="B">▼<span>BACKWARD (S)</span></button>
+                </div>
+              </div>
+
+              <p class="honest-note">
+                Hardware configuration: Both L298N ENA and ENB jumpers are fitted (full-voltage ON/OFF H-bridge switching; no software PWM speed control). Firmware enforces a 2000 ms manual-command timeout and 25 cm obstacle stop.
+              </p>
+
+              <div class="cmd-response-box">
+                <span class="muted-label">Last Command Response</span>
+                <pre id="ctrlCmdResponse" class="mono">Idle — awaiting operator command</pre>
+              </div>
+            </article>
+
+            <div class="stack-col">
+              <article class="panel emergency-panel">
+                <div class="panel-head"><h2>Emergency Stop &amp; Safety Lock</h2></div>
+                <p class="panel-sub">Immediately issues STOP and blocks further movement commands until confirmed by the ESP32 and explicitly reset by the operator.</p>
+                <button id="ctrlEstopBtn" type="button" class="btn btn-danger btn-lg full-width">■ EMERGENCY STOP (/stop)</button>
+                <div class="estop-state-row">
+                  <span>Status:</span>
+                  <strong id="ctrlEstopStatus">NORMAL — READY</strong>
+                </div>
+                <button id="ctrlEstopResetBtn" type="button" class="btn btn-ghost btn-sm full-width" hidden>↻ Operator Reset Emergency Stop</button>
+                <p class="honest-note">Software emergency stop requires active network delivery and does NOT replace a physical battery cutoff switch.</p>
+              </article>
+
+              <article class="panel">
+                <div class="panel-head"><h2>4-Wheel Commanded Motor State</h2></div>
+                <div class="motors-grid">
+                  <div class="motor-box" id="motorFL"><span>Front-Left (FL)</span><small>GPIO 13 / 14</small><strong>STOPPED</strong></div>
+                  <div class="motor-box" id="motorFR"><span>Front-Right (FR)</span><small>GPIO 18 / 19</small><strong>STOPPED</strong></div>
+                  <div class="motor-box" id="motorRL"><span>Rear-Left (RL)</span><small>GPIO 21 / 22</small><strong>STOPPED</strong></div>
+                  <div class="motor-box" id="motorRR"><span>Rear-Right (RR)</span><small>GPIO 23 / 25</small><strong>STOPPED</strong></div>
+                </div>
+                <p class="honest-note">Displays commanded direction state from firmware `robot.motion`. Motor RPM, current, and torque sensors are not installed.</p>
+              </article>
+            </div>
+          </div>
+
+          <!-- Obstacle & Safety Monitoring (Phase 9) -->
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>HC-SR04 Obstacle &amp; Safety Monitor</h2>
+                  <p class="panel-sub">Firmware protection threshold: 25 cm</p>
+                </div>
+                <label class="check-inline"><input type="checkbox" id="audioAlertToggle"> Audio alert</label>
+              </div>
+              <div class="obstacle-grid">
+                <div class="obstacle-card" id="obsFrontCard">
+                  <span class="muted-label">Front HC-SR04 (26 / 34)</span>
+                  <strong id="obsFrontDist">NO ECHO / UNAVAILABLE</strong>
+                  <span class="state-pill" id="obsFrontState">UNAVAILABLE</span>
+                </div>
+                <div class="obstacle-card" id="obsRearCard">
+                  <span class="muted-label">Rear HC-SR04 (27 / 35)</span>
+                  <strong id="obsRearDist">NO ECHO / UNAVAILABLE</strong>
+                  <span class="state-pill" id="obsRearState">UNAVAILABLE</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head"><h2>Obstacle &amp; Safety Event Log</h2></div>
+              <div id="safetyEventLog" class="event-feed empty-state">No obstacle events logged yet.</div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 5. CAMERA MONITORING -->
+        <section class="view" data-view="camera">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>ESP32-CAM Live Video Monitoring</h2>
+                <p class="panel-sub">Independent Wi-Fi camera module · Configurable MJPEG / HTTPS relay stream URL</p>
+              </div>
+              <span class="state-pill" id="camStatusPill">CAMERA OFFLINE</span>
+            </div>
+
+            <div class="cam-toolbar">
+              <input id="camUrlInput" type="url" placeholder="https://your-cam-tunnel.example/stream or http://192.168.1.55:81/stream" aria-label="ESP32-CAM stream URL">
+              <button id="camConnectBtn" type="button" class="btn btn-gold btn-sm">Connect / Reconnect</button>
+              <button id="camDisconnectBtn" type="button" class="btn btn-ghost btn-sm" disabled>Disconnect</button>
+              <button id="camFullscreenBtn" type="button" class="btn btn-ghost btn-sm">Full-Screen</button>
+            </div>
+
+            <div id="camSecurityNotice" class="cam-notice" hidden></div>
+
+            <div id="camStage" class="cam-stage">
+              <img id="camImg" alt="ESP32-CAM live video stream" hidden>
+              <div id="camPlaceholder" class="cam-placeholder">
+                <div class="cam-reticle">◉</div>
+                <strong>ESP32-CAM STREAM OFFLINE</strong>
+                <p>Enter the ESP32-CAM stream URL above and click Connect. Browser local webcam is intentionally disabled.</p>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <!-- 6. ENVIRONMENTAL ANALYTICS -->
+        <section class="view" data-view="analytics">
+          <div class="analytics-summary-grid" id="analyticsSummaryCards">
+            <div class="kpi-card"><span class="kpi-label">Avg Temperature</span><strong class="kpi-val" id="anTempAvg">—</strong><small class="kpi-sub" id="anTempMeta">0 valid samples</small></div>
+            <div class="kpi-card"><span class="kpi-label">Avg Humidity</span><strong class="kpi-val" id="anHumAvg">—</strong><small class="kpi-sub" id="anHumMeta">0 valid samples</small></div>
+            <div class="kpi-card"><span class="kpi-label">Avg Gas %</span><strong class="kpi-val" id="anGasAvg">—</strong><small class="kpi-sub" id="anGasMeta">Relative MQ-135</small></div>
+            <div class="kpi-card"><span class="kpi-label">Avg Soil Moisture</span><strong class="kpi-val" id="anSoilAvg">—</strong><small class="kpi-sub" id="anSoilMeta">Relative capacitive</small></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Historical Sensor Analytics</h2>
+                <p class="panel-sub">Calculated summaries are derived from actual received telemetry; unavailable readings are excluded rather than zero-filled.</p>
+              </div>
+              <div class="panel-actions">
+                <select id="analyticsRangeSelect" aria-label="Time range">
+                  <option value="24">Last 24 Hours</option>
+                  <option value="168">Last 7 Days</option>
+                </select>
+                <button id="analyticsRefreshBtn" type="button" class="btn btn-ghost btn-sm">Refresh Cloud History</button>
+                <button id="analyticsCsvBtn" type="button" class="btn btn-gold btn-sm">Download CSV Report</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="chart-box"><canvas id="anTempHumChart"></canvas></div>
+              <div class="chart-box"><canvas id="anGasSoilChart"></canvas></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head"><h2>GPS-Tagged Survey Readings</h2></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Time</th><th>Lat</th><th>Lng</th><th>Temp °C</th><th>Hum %</th><th>Gas %</th><th>Soil %</th></tr></thead>
+                  <tbody id="anGpsBody"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head"><h2>Environmental Event Timeline</h2></div>
+              <div id="anTimeline" class="event-feed empty-state">No environmental events recorded yet.</div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 7. MISSION HISTORY -->
+        <section class="view" data-view="history">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Command Audit &amp; Searchable Event Logs</h2>
+                <p class="panel-sub">Live local + Supabase command history and system event audit trail</p>
+              </div>
+              <div class="panel-actions">
+                <input id="historySearch" type="search" placeholder="Filter events or commands..." aria-label="Search logs">
+                <button id="historyExportBtn" type="button" class="btn btn-gold btn-sm">Export Logs CSV</button>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div>
+                <h3 class="sub-heading">Robot Command History</h3>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>Time</th><th>Type</th><th>Payload</th><th>Status</th><th>Issuer</th></tr></thead>
+                    <tbody id="cmdHistBody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h3 class="sub-heading">System &amp; Safety Event Log</h3>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>Time</th><th>Severity</th><th>Category</th><th>Event</th></tr></thead>
+                    <tbody id="eventHistBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. SYSTEM DIAGNOSTICS -->
+        <section class="view" data-view="diagnostics">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Hardware System Diagnostics &amp; Self-Test</h2>
+                <p class="panel-sub" id="diagLastRun">Last test: Not run yet</p>
+              </div>
+              <div class="panel-actions">
+                <button id="diagRunAllBtn" type="button" class="btn btn-gold btn-sm">Run Diagnostics</button>
+                <button id="diagRunMotorBtn" type="button" class="btn btn-ghost btn-sm">Test Motor Ack</button>
+                <button id="diagExportBtn" type="button" class="btn btn-ghost btn-sm">Export Report</button>
+              </div>
+            </div>
+
+            <p class="honest-note">
+              Diagnostic integrity: Sensor data validity does not imply laboratory calibration. Motor command acknowledgement confirms ESP32 HTTP/cloud acceptance, not physical wheel rotation (lift rover before running motor test).
+            </p>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Component</th><th>GPIO / Bus</th><th>Status</th><th>Observed Reading</th><th>Diagnostic Detail &amp; Troubleshooting</th></tr>
+                </thead>
+                <tbody id="diagBody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-head"><h2>Diagnostic Run History</h2></div>
+            <div id="diagHistList" class="event-feed empty-state">No diagnostic runs recorded in this session yet.</div>
+          </article>
+        </section>
+
+        <!-- 9. DEVICE CONFIGURATION -->
+        <section class="view" data-view="device">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head"><h2>Operating Mode &amp; Connection Settings</h2></div>
+              <div class="form-grid">
+                <label class="field">
+                  <span>Active Operating Mode (Explicit Selection)</span>
+                  <select id="cfgModeSelect">
+                    <option value="cloud">Mode B: Remote Cloud (Vercel + Supabase HTTPS)</option>
+                    <option value="local">Mode A: Local LAN (Direct ESP32 HTTP)</option>
+                  </select>
+                </label>
+
+                <div id="cfgLocalBox" class="sub-box">
+                  <label class="field">
+                    <span>ESP32 Local IP / Base URL</span>
+                    <input id="cfgLocalUrl" type="url" placeholder="http://192.168.1.50">
+                  </label>
+                  <div class="btn-row">
+                    <button id="cfgSaveLocalBtn" type="button" class="btn btn-gold btn-sm">Save &amp; Test /data</button>
+                    <span id="cfgLocalTestResult" class="muted-label">Not tested</span>
+                  </div>
+                  <p class="honest-note">Browser note: Direct HTTP requests to a private LAN IP may be blocked by mixed-content policy if opened from an HTTPS page. Use Mode B (Remote Cloud) on Vercel or serve locally over HTTP for LAN mode.</p>
+                </div>
+
+                <div id="cfgCloudBox" class="sub-box">
+                  <div class="kv-list compact">
+                    <div><dt>Cloud Backend</dt><dd id="cfgCloudStatus">Checking...</dd></div>
+                    <div><dt>Target Device ID</dt><dd id="cfgDeviceIdDisplay">raven-esp32-01</dd></div>
+                    <div><dt>Device Health</dt><dd id="cfgDeviceHealth">—</dd></div>
+                    <div><dt>Last Seen</dt><dd id="cfgDeviceLastSeen">—</dd></div>
+                  </div>
+                  <label class="field">
+                    <span>Device ID Filter (must match Vercel DEVICE_ID)</span>
+                    <input id="cfgDeviceIdInput" type="text" placeholder="raven-esp32-01">
+                  </label>
+                  <button id="cfgSaveCloudBtn" type="button" class="btn btn-gold btn-sm">Save Device ID &amp; Refresh</button>
+                </div>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head"><h2>Offline Exhibition / Preview Sandbox</h2></div>
+              <p class="panel-sub">When physical hardware is powered off, you can explicitly load a clearly labeled simulation preview to inspect charts and UI layout. This is never used as real telemetry.</p>
+              <div class="btn-row">
+                <button id="toggleDemoPreviewBtn" type="button" class="btn btn-ghost btn-sm">Enable Simulation Preview</button>
+                <span id="demoPreviewBadge" class="state-pill">REAL DATA ONLY</span>
+              </div>
+
+              <h3 class="sub-heading" style="margin-top:16px">Latest Raw Telemetry Packet</h3>
+              <pre id="rawPacketPre" class="mono raw-json">No packet received.</pre>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-head"><h2>Finalized Hardware &amp; Exact GPIO Pinout Reference</h2></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Subsystem</th><th>Component / Signal</th><th>ESP32 GPIO</th><th>Notes</th></tr></thead>
+                <tbody>
+                  <tr><td>Environmental</td><td>DHT11 DATA</td><td class="mono">GPIO 4</td><td>Temperature &amp; Humidity</td></tr>
+                  <tr><td>Environmental</td><td>MQ-135 AO</td><td class="mono">GPIO 36 (ADC1)</td><td>Voltage divider 10k/20k</td></tr>
+                  <tr><td>Environmental</td><td>Capacitive Soil Moisture AO</td><td class="mono">GPIO 39 (ADC1)</td><td>Analog dry=3000, wet=1300</td></tr>
+                  <tr><td>Obstacle</td><td>Front HC-SR04 TRIG / ECHO</td><td class="mono">GPIO 26 / 34</td><td>25 cm obstacle threshold</td></tr>
+                  <tr><td>Obstacle</td><td>Rear HC-SR04 TRIG / ECHO</td><td class="mono">GPIO 27 / 35</td><td>25 cm obstacle threshold</td></tr>
+                  <tr><td>Navigation</td><td>NEO-6M GPS RX / TX (UART2)</td><td class="mono">GPIO 16 / 17</td><td>9600 baud, no compass</td></tr>
+                  <tr><td>Front Motors</td><td>L298N Front IN1 / IN2 / IN3 / IN4</td><td class="mono">GPIO 13, 14, 18, 19</td><td>ENA/ENB jumpers fitted</td></tr>
+                  <tr><td>Rear Motors</td><td>L298N Rear IN1 / IN2 / IN3 / IN4</td><td class="mono">GPIO 21, 22, 23, 25</td><td>ENA/ENB jumpers fitted</td></tr>
+                  <tr><td>Vision</td><td>ESP32-CAM Module</td><td class="mono">Independent Wi-Fi</td><td>Separate regulated 5V supply</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- 10. SETTINGS -->
+        <section class="view" data-view="settings">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head"><h2>Sensor Warning Thresholds (Calibration Required)</h2></div>
+              <p class="honest-note">Warning thresholds trigger UI banners/alerts only. Calibrate against reference instruments for your operating environment.</p>
+              <div class="form-grid two-col">
+                <label class="field"><span>High Temperature (°C)</span><input id="thTempHigh" type="number" step="0.5"></label>
+                <label class="field"><span>High Humidity (%)</span><input id="thHumHigh" type="number" step="1"></label>
+                <label class="field"><span>High Gas Relative (%)</span><input id="thGasHigh" type="number" step="1"></label>
+                <label class="field"><span>Dry Soil Warning (&lt; %)</span><input id="thSoilLow" type="number" step="1"></label>
+                <label class="field"><span>Obstacle Approach (cm)</span><input id="thObsWarn" type="number" step="1"></label>
+                <label class="field"><span>Stale Telemetry (sec)</span><input id="thStaleSec" type="number" step="1"></label>
+              </div>
+              <div class="btn-row" style="margin-top:12px">
+                <button id="saveThresholdsBtn" type="button" class="btn btn-gold btn-sm">Save Thresholds</button>
+                <button id="resetThresholdsBtn" type="button" class="btn btn-ghost btn-sm">Reset Defaults</button>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head"><h2>Interface, Notifications &amp; Profile</h2></div>
+              <div class="form-grid">
+                <label class="field">
+                  <span>Application Theme</span>
+                  <select id="prefThemeSelect">
+                    <option value="gold">Obsidian &amp; Metallic Gold (Default)</option>
+                    <option value="slate">Command Navy &amp; Electric Cyan</option>
+                  </select>
+                </label>
+                <label class="check-inline"><input type="checkbox" id="prefToasts" checked> Enable toast notifications</label>
+                <label class="check-inline"><input type="checkbox" id="prefAudio"> Enable audio obstacle warning (off by default)</label>
+                <div class="sub-box">
+                  <div class="kv-list compact">
+                    <div><dt>Signed-In User</dt><dd id="profEmail">Not signed in</dd></div>
+                    <div><dt>Role</dt><dd id="profRole">—</dd></div>
+                  </div>
+                  <div class="btn-row" style="margin-top:8px">
+                    <button id="settingsAuthBtn" type="button" class="btn btn-gold btn-sm">Sign In / Account</button>
+                    <button id="settingsLogoutBtn" type="button" class="btn btn-ghost btn-sm" hidden>Sign Out</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Operator Sign-In / Admin Setup Modal -->
+  <div id="authModal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="modal-head">
+        <h2 id="authModalTitle">Operator Authentication</h2>
+        <button id="closeAuthModal" type="button" class="icon-btn" aria-label="Close">×</button>
+      </div>
+      <div id="authCloudNotice" class="cam-notice" hidden></div>
+      <form id="loginForm" class="form-grid">
+        <label class="field"><span>Operator Email</span><input id="loginEmail" type="email" required autocomplete="username"></label>
+        <label class="field"><span>Password</span><input id="loginPassword" type="password" required autocomplete="current-password"></label>
+        <button type="submit" class="btn btn-gold full-width">Sign In to Cloud Control</button>
+      </form>
+      <details class="setup-details">
+        <summary>First-Time Administrator Setup</summary>
+        <form id="setupAdminForm" class="form-grid" style="margin-top:10px">
+          <p class="panel-sub">Works only once when zero approved admins exist and <code>ADMIN_SETUP_KEY</code> is set in Vercel.</p>
+          <label class="field"><span>Display Name</span><input id="setupName" type="text" placeholder="Lead Engineer"></label>
+          <label class="field"><span>Admin Email</span><input id="setupEmail" type="email" required></label>
+          <label class="field"><span>Admin Password (min 10 chars)</span><input id="setupPassword" type="password" minlength="10" required></label>
+          <label class="field"><span>ADMIN_SETUP_KEY</span><input id="setupKey" type="password" required></label>
+          <button type="submit" class="btn btn-cyan full-width">Create Initial Administrator</button>
+        </form>
+      </details>
+      <div id="authErrorMsg" class="error-text" hidden></div>
+    </div>
+  </div>
+
+  <!-- About Project Modal -->
+  <div id="aboutModal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+      <div class="modal-head">
+        <h2 id="aboutTitle">RAVEN — System Architecture</h2>
+        <button id="closeAboutModal" type="button" class="icon-btn" aria-label="Close">×</button>
+      </div>
+      <p><strong>Academic Project Title:</strong><br>GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32</p>
+      <p class="panel-sub">Primary MCU: ESP32 DevKit V1 (ESP32-WROOM-32) · Secondary Camera: ESP32-CAM · Motor Drivers: 2× L298N (jumpers fitted) · Sensors: DHT11, MQ-135, Capacitive Soil Moisture, 2× HC-SR04, NEO-6M GPS · Power: 12V 7Ah SLA battery with regulated motor &amp; 5V logic rails.</p>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

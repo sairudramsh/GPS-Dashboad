@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  validateTelemetryPayload,
+  validateCommandRequest,
+  validateCommandAck
+} from '../api/_lib/validate.js';
+
+test('validateTelemetryPayload accepts firmware JSON with null DHT11 and -1 ultrasonic', () => {
+  const sample = {
+    temperature: null,
+    humidity: null,
+    gas_raw: 820,
+    gas_voltage: 0.99,
+    gas_percent: 20,
+    soil_raw: 2100,
+    soil_percent: 52,
+    front_cm: -1,
+    rear_cm: 65,
+    gps: { valid: false, lat: 0, lng: 0, satellites: 2, speed_kmph: 0, altitude_m: 0 },
+    robot: { motion: 'S', obstacle_front: false, obstacle_rear: false, uptime_s: 42, wifi_rssi: -61 },
+    nav: { state: 'idle', active: false, mission_done: false, wp_total: 0, wp_index: 0, wp_reached: 0, heading: null }
+  };
+  const res = validateTelemetryPayload(sample);
+  assert.equal(res.ok, true);
+  assert.equal(res.normalized.temperature, null);
+  assert.equal(res.normalized.front_cm, -1);
+  assert.equal(res.normalized.gps_valid, false);
+});
+
+test('validateCommandRequest enforces 20-waypoint route cap and valid coordinates', () => {
+  const tooMany = Array.from({ length: 21 }, (_, i) => ({ lat: 17.44 + i * 0.001, lng: 78.39 }));
+  const badRes = validateCommandRequest({ command_type: 'route', payload: { pts: tooMany } });
+  assert.equal(badRes.ok, false);
+
+  const goodPts = [{ lat: 17.4412, lng: 78.391 }, { lat: 17.442, lng: 78.392 }];
+  const goodRes = validateCommandRequest({ command_type: 'route', payload: { pts: goodPts, home: true } });
+  assert.equal(goodRes.ok, true);
+  assert.equal(goodRes.payload.pts.length, 2);
+  assert.equal(goodRes.payload.home, true);
+});
+
+test('validateCommandRequest prioritizes stop over move', () => {
+  const stop = validateCommandRequest({ command_type: 'stop', payload: { emergency: true } });
+  const move = validateCommandRequest({ command_type: 'move', payload: { dir: 'F' } });
+  assert.equal(stop.ok, true);
+  assert.equal(move.ok, true);
+  assert.ok(stop.priority > move.priority);
+});
+
+test('validateCommandRequest rejects zero GPS coordinate on goto', () => {
+  const res = validateCommandRequest({ command_type: 'goto', payload: { lat: 0, lng: 0 } });
+  assert.equal(res.ok, false);
+});
+
+test('validateCommandAck validates UUID and status', () => {
+  const bad = validateCommandAck({ command_id: 'not-a-uuid', status: 'completed' });
+  assert.equal(bad.ok, false);
+
+  const good = validateCommandAck({
+    command_id: '550e8400-e29b-41d4-a716-446655440000',
+    status: 'completed',
+    robot_motion: 'S',
+    nav_state: 'idle'
+  });
+  assert.equal(good.ok, true);
+});

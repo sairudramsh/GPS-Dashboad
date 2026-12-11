@@ -1,58 +1,134 @@
-# GPS Controlled Environment Monitoring Robot - Dashboard
+# RAVEN — Robotic Environmental Monitoring System
 
-Files: index.html, style.css, script.js (no build step).
+**Academic Project Title:** GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32
 
-## Run locally (VS Code)
-Install the "Live Server" extension, right-click index.html, then "Open with Live Server".
+RAVEN is a production-ready IoT robotics command centre and cloud control architecture for an ESP32-based four-wheel environmental monitoring robot.
 
-## Switch to real data
-In script.js edit CONFIG: mode:'http' and url:'<your endpoint>'.
-Endpoint must return JSON: {"t":"10:30:05","temp":28.5,"hum":62,"gas":120,"lux":430,"aqi":75,"lat":17.4412,"lon":78.3910}
+---
 
-## Publish on GitHub Pages
-git init && git add . && git commit -m "Dashboard"
-git branch -M main
-git remote add origin https://github.com/<user>/<repo>.git
-git push -u origin main
-Then Repo > Settings > Pages > Deploy from branch > main / root.
-Link: https://<user>.github.io/<repo>/
+## 1. Repository Structure
 
-## Map (free, no API key)
-- Map tiles: OpenStreetMap via Leaflet. Route: OSRM public demo server. Place search: Nominatim.
-- Click "Set start" or "Set end", then click the map (or search a place). The route and distance update automatically.
-- Start and end points are remembered in the browser. If CONFIG.destUrl is set (http mode), the points are POSTed there as {"start":[lat,lon],"end":[lat,lon]} so the robot can navigate.
-- Public OSM/OSRM/Nominatim servers are for light use. For heavy use, get a free key from a provider such as MapTiler or Geoapify.
+```text
+├── api/                         # Vercel Node.js 20+ ESM Serverless Functions
+│   ├── _lib/                    # Auth, rate limiting, Supabase REST/Auth, validators
+│   ├── auth/                    # /api/auth/{login,logout,session,setup}
+│   ├── dashboard/               # /api/dashboard/{state,history,commands,device}
+│   ├── device/                  # /api/device/{telemetry,commands/next,commands/ack}
+│   └── health.js                # /api/health
+├── firmware/
+│   ├── gps_env_robot_auto/
+│   │   ├── gps_env_robot_auto.ino
+│   │   └── secrets.h.example    # Copy to secrets.h (gitignored)
+│   └── esp32_cam_notes.md       # ESP32-CAM LAN + HTTPS relay guidance
+├── public/                      # Static frontend served via Vercel outputDirectory
+│   ├── css/app.css
+│   ├── js/
+│   │   ├── api.js               # Explicit Mode A (LAN) & Mode B (Cloud) clients
+│   │   ├── app.js               # Main controller, views, telemetry, auth, camera
+│   │   ├── charts.js            # Chart.js live & analytics trend graphs
+│   │   ├── config.js            # Hardware specs & persisted UI preferences
+│   │   ├── control.js           # Press-and-hold drive, keyboard, E-Stop, obstacles
+│   │   ├── diagnostics.js       # 9-component hardware self-test & CSV export
+│   │   ├── map.js               # Leaflet + OSM route planner (max 20 waypoints)
+│   │   ├── rover3d.js           # Three.js hardware twin
+│   │   └── state.js             # Central state, CSV export, audio tone helper
+│   └── index.html
+├── scripts/build.mjs            # Syntax, structure, and secret-leakage verification
+├── supabase/migrations/
+│   └── 001_initial_schema.sql   # 7 tables, indexes, and strict RLS policies
+├── tests/
+│   └── api_validation.test.mjs  # Node test suite for payload & command validation
+├── .env.example
+├── .gitignore
+├── package.json
+└── vercel.json
+```
 
-## 3D rover model
-rover3d.js builds the rotating rover from simple Three.js shapes (no model file). Drag to rotate/tilt, double-click to reset. To use your own model later, load a .glb with GLTFLoader and add it to the "rover" group.
+---
 
-## Area survey
-Draw area > click the corners on the map > Finish area > set Lane gap > Start survey.
-The rover drives the area in east-west lanes, collects a sample every update (dots on the map, coloured by gas level), then returns to the start point.
-Pop-up notifications: reached the area, survey complete, back at the start, and a final summary (samples, averages, time).
-With CONFIG.mode='http' and CONFIG.destUrl set, the mission is POSTed as {"mode":"survey","start":[lat,lon],"area":[...corners],"laneGap":15,"path":[[lat,lon],...]}.
-The dashboard detects progress from the robot's GPS position (within ~15 m of each waypoint).
+## 2. Finalized Hardware & Exact GPIO Pinout
 
+- **Primary MCU:** ESP32 DevKit V1 (`ESP32-WROOM-32`)
+- **Secondary Camera:** `ESP32-CAM` (independent Wi-Fi module, separate regulated 5V rail)
+- **Motor System:** Two `L298N` motor drivers (ENA/ENB jumpers fitted — directional ON/OFF switching, no PWM speed control) driving four 6V geared DC motors (`FL`, `FR`, `RL`, `RR`)
+- **Power:** 12V 7Ah SLA battery, separate regulated motor supply, regulated 5V logic supply, common ground
 
-## Dashboard additions (v2)
-- Manual control now uses a two-axis joystick with proportional differential-drive output, adjustable speed, motor percentages, direction display, and emergency stop.
-- Simulation mode updates the control UI locally. For hardware mode, configure `CONFIG.commandUrl` in `script.js`; the endpoint receives JSON commands with `mode`, `left`, `right`, `speed`, and `stop`.
-- The intelligent analysis panel currently provides transparent threshold-based demo screening. It is deliberately labelled as not trained ML. Collect real labelled sensor data, train and validate a model, then connect its inference endpoint before describing its outputs as ML predictions.
-- Hardware safety: implement a watchdog/dead-man timeout on the rover controller so motors stop if joystick commands stop arriving or Wi-Fi is lost. The dashboard emergency-stop button is not a substitute for a physical power cutoff.
+| Component | Signal | ESP32 GPIO | Notes |
+|---|---|---|---|
+| DHT11 | DATA | `GPIO 4` | Temperature (°C) & Humidity (%) |
+| MQ-135 | AO | `GPIO 36` | Voltage divider (`10k / 20k`), relative % only |
+| Capacitive Soil Moisture | AO | `GPIO 39` | Dry=3000, Wet=1300 (requires calibration) |
+| Front HC-SR04 | TRIG / ECHO | `GPIO 26` / `GPIO 34` | 25 cm firmware obstacle stop |
+| Rear HC-SR04 | TRIG / ECHO | `GPIO 27` / `GPIO 35` | 25 cm firmware obstacle stop |
+| NEO-6M GPS | RX / TX | `GPIO 16` / `GPIO 17` | UART2 9600 baud (no compass) |
+| Front L298N | IN1, IN2, IN3, IN4 | `13, 14, 18, 19` | ENA/ENB jumpers fitted |
+| Rear L298N | IN1, IN2, IN3, IN4 | `21, 22, 23, 25` | ENA/ENB jumpers fitted |
 
-## Sensor self-test (dummy now, real kit later)
-Card 9 runs checks on every sensor/module: presence, valid range, stuck or noisy values, GPS fix, Wi-Fi strength, controller heartbeat, battery level, motor acknowledgements and camera.
-- Dummy mode (default) uses simulated readings. "Simulate fault" lets you prove that failures are detected.
-- Switch to Live mode when the kit is ready (or set DRIVER.mode='live' in selftest.js). Only the DRIVER object in selftest.js talks to hardware; the checks stay the same.
-- Live mode reads the packets arriving at the dashboard (CONFIG.mode='http'). Each packet must contain:
-  temp (C), hum (%), gas (ppm), aqi, lux, lat, lon, sat (satellites), dist (cm), rssi (dBm), vbat (V), hb (counter that increases every packet).
-- Motor test POSTs {"cmd":"forward|backward|left|right","test":true,"ms":300} to CONFIG.commandUrl and expects an HTTP 200 reply within 1.5 s. It moves the wheels, so lift the rover first.
+---
 
-## Temporary sensor test page
-Open the dashboard (index.html), then click "Test page" in the header (or open test.html in a second tab; use Live Server or GitHub Pages so both tabs share the same origin).
-Turn on "Use these values on the dashboard" and move the sliders, type numbers, or use a preset (Gas leak, Too hot ...).
-Charts, history tables, safety alerts and the ML card use those numbers. Closing the test page switches manual mode off again.
-To remove it later: delete test.html and testlink.js, and remove the testlink.js <script> tag in index.html.
+## 3. Operating Modes
 
-## History tables
-Cards 1, 4 and 5 each keep a live history (last 60 rows shown, up to 5000 kept) with Download CSV and Clear.
+The dashboard never silently switches modes:
+
+- **Mode A — Local LAN:** Direct HTTP calls from the browser to the ESP32 IP (`/data`, `/move`, `/stop`, `/goto`, `/route`, `/cancel`). Best when opened locally over HTTP on the same Wi-Fi network (browsers block `http://` requests from `https://` pages).
+- **Mode B — Remote Cloud:** Authenticated dashboard users control and monitor the robot from anywhere over HTTPS via Vercel Serverless Functions + Supabase PostgreSQL. The ESP32 polls and uploads outbound over HTTPS using TLS certificate verification (`setCACert`).
+
+---
+
+## 4. Supabase Database Setup
+
+1. Create a Supabase project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** in Supabase and run [`supabase/migrations/001_initial_schema.sql`](supabase/migrations/001_initial_schema.sql).
+3. This creates and enables Row Level Security (RLS) on all 7 required tables:
+   - `user_profiles`
+   - `devices`
+   - `telemetry_latest`
+   - `telemetry_history`
+   - `robot_commands`
+   - `command_acknowledgements`
+   - `robot_events`
+4. Keep `SUPABASE_SERVICE_ROLE_KEY` strictly on the server (Vercel Project Settings). It is never sent to browser code.
+
+---
+
+## 5. Vercel Environment Variables
+
+In **Vercel -> Project Settings -> Environment Variables**, add the following variables to **Development**, **Preview**, and **Production**:
+
+| Variable | Description |
+|---|---|
+| `SUPABASE_URL` | Your Supabase Project URL (`https://<ref>.supabase.co`) |
+| `SUPABASE_ANON_KEY` | Supabase public anon key (used server-side for Auth verification) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-side DB writes only) |
+| `DEVICE_ID` | Device identifier (e.g. `raven-esp32-01`) |
+| `DEVICE_TOKEN` | Long random secret token (e.g. `openssl rand -hex 32`) |
+| `ADMIN_SETUP_KEY` | Optional one-time passphrase for `POST /api/auth/setup` |
+
+### Creating the First Administrator
+After setting environment variables and redeploying:
+1. Open the dashboard and click **Sign In -> First-Time Administrator Setup**.
+2. Enter your email, a strong password (10+ characters), and your `ADMIN_SETUP_KEY`.
+3. Alternatively, create a user in Supabase Auth and insert a row into `public.user_profiles` with `role = 'admin'` and `approved = true`.
+
+---
+
+## 6. ESP32 Firmware Setup (`firmware/gps_env_robot_auto`)
+
+### Arduino IDE Libraries (Library Manager)
+- **DHT sensor library** by Adafruit (+ **Adafruit Unified Sensor**)
+- **TinyGPSPlus** by Mikal Hart
+- **ArduinoJson** by Benoit Blanchon (`v7.x`)
+
+### Configuration
+1. Copy `firmware/gps_env_robot_auto/secrets.h.example` to `firmware/gps_env_robot_auto/secrets.h`.
+2. Enter your `WIFI_SSID`, `WIFI_PASS`, `DEVICE_ID`, and `DEVICE_TOKEN`.
+3. Verify the TLS Root CA PEM for your Vercel domain (`CLOUD_ROOT_CA`) and set `CLOUD_ENABLED = true` when ready for remote cloud mode.
+4. Flash `gps_env_robot_auto.ino` to the **ESP32 DevKit V1**.
+
+---
+
+## 7. Safety & Calibration Disclaimers
+
+- **Emergency Stop:** The dashboard Emergency Stop button immediately dispatches `/stop` (priority 100 in cloud mode) and locks movement controls until confirmed and reset, but it relies on network delivery and **does not replace a physical battery cutoff switch**.
+- **MQ-135 & Soil Moisture:** Firmware outputs raw ADC, voltage, and relative percentages. Neither sensor is factory-calibrated for ppm concentration or certified gas safety detection.
+- **GPS Navigation:** NEO-6M has no magnetometer/compass; heading is estimated from GPS course while driving forward (`> 0.8 km/h`) with timed turns and a ~3 m arrival radius.
