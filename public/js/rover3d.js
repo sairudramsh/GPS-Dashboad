@@ -1,4 +1,4 @@
-/* RAVEN 3D Hardware Platform Viewer (Three.js r128)
+/* IGRIS 3D Hardware Platform Viewer (Three.js r128)
    Accurately depicts the finalized hardware:
    - 4x 6V Geared DC Motors & Wheels (FL, FR, RL, RR)
    - 2x L298N Motor Drivers (front & rear)

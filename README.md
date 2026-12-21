@@ -1,8 +1,8 @@
-# RAVEN — Robotic Environmental Monitoring System
+# IGRIS — Robotic Environmental Monitoring System
 
 **Academic Project Title:** GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32
 
-RAVEN is a production-ready IoT robotics command centre and cloud control architecture for an ESP32-based four-wheel environmental monitoring robot.
+IGRIS is a production-ready IoT robotics command centre and cloud control architecture for an ESP32-based four-wheel environmental monitoring robot.
 
 ---
 
@@ -100,7 +100,7 @@ In **Vercel -> Project Settings -> Environment Variables**, add the following va
 | `SUPABASE_URL` | Your Supabase Project URL (`https://<ref>.supabase.co`) |
 | `SUPABASE_ANON_KEY` | Supabase public anon key (used server-side for Auth verification) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-side DB writes only) |
-| `DEVICE_ID` | Device identifier (e.g. `raven-esp32-01`) |
+| `DEVICE_ID` | Device identifier (e.g. `igris-esp32-01`) |
 | `DEVICE_TOKEN` | Long random secret token (e.g. `openssl rand -hex 32`) |
 | `ADMIN_SETUP_KEY` | Optional one-time passphrase for `POST /api/auth/setup` |
 

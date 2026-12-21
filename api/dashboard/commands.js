@@ -35,7 +35,7 @@ export default async function handler(req, res) {
   }
 
   const env = getCloudEnv();
-  const deviceId = String(body.device_id || env.deviceId || 'raven-esp32-01').trim();
+  const deviceId = String(body.device_id || env.deviceId || 'igris-esp32-01').trim();
 
   // Verify target device exists and is active
   const devices = await supabaseRest('devices', {

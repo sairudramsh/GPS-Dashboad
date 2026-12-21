@@ -1,8 +1,8 @@
 {
-  "name": "raven-gps-rover-dashboard",
+  "name": "igris-gps-rover-dashboard",
   "version": "2.0.0",
   "private": true,
-  "description": "RAVEN - GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32",
+  "description": "IGRIS - GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

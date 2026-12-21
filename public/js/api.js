@@ -1,4 +1,4 @@
-import { APP_STATE } from './state.js';
+import { APP_STATE, applySandboxCommand } from './state.js';
 
 async function fetchJson(url, options = {}, timeoutMs = 4500) {
   const ctl = new AbortController();
@@ -125,15 +125,18 @@ export async function sendLocalCommand(baseUrl, commandType, payload = {}) {
 // --- Unified Dispatch (Explicitly follows APP_STATE.settings.mode, never silent fallback) ---
 export async function dispatchRobotCommand(commandType, payload = {}) {
   if (APP_STATE.demoPreview) {
+    applySandboxCommand(commandType, payload);
+    window.dispatchEvent(new CustomEvent('igris:sandbox-tick'));
     return {
       ok: true,
       status: 200,
       data: {
         ok: true,
         preview: true,
+        sandbox_loopback: true,
         command_type: commandType,
         payload,
-        note: 'Simulation preview only — no physical robot command transmitted'
+        note: 'Test Sandbox loopback only — no physical robot command transmitted'
       }
     };
   }

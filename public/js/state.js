@@ -8,6 +8,19 @@ export const APP_STATE = {
     user: null
   },
   demoPreview: false,
+  demoScenario: 'patrol',
+  simState: {
+    motion: 'F',
+    navState: 'driving',
+    navActive: true,
+    lat: 17.4412,
+    lng: 78.3910,
+    targetLat: 17.4415,
+    targetLng: 78.3914,
+    wpTotal: 3,
+    wpIndex: 1,
+    wpReached: 1
+  },
   online: false,
   lastSeenAt: null,
   lastTelemetry: null,
@@ -59,6 +72,73 @@ export function addLocalEvent(severity, category, title, message) {
   APP_STATE.notifications.unshift(item);
   if (APP_STATE.notifications.length > 50) APP_STATE.notifications.pop();
   return item;
+}
+
+export function resetSandboxState() {
+  APP_STATE.demoScenario = 'patrol';
+  APP_STATE.simState = {
+    motion: 'F',
+    navState: 'driving',
+    navActive: true,
+    lat: 17.4412,
+    lng: 78.3910,
+    targetLat: 17.4415,
+    targetLng: 78.3914,
+    wpTotal: 3,
+    wpIndex: 1,
+    wpReached: 1
+  };
+}
+
+export function applySandboxCommand(commandType, payload = {}) {
+  const s = APP_STATE.simState;
+  if (commandType === 'stop') {
+    s.motion = 'S';
+    s.navState = 'idle';
+    s.navActive = false;
+  } else if (commandType === 'cancel') {
+    s.motion = 'S';
+    s.navState = 'idle';
+    s.navActive = false;
+    s.wpTotal = 0;
+    s.wpIndex = 0;
+    s.wpReached = 0;
+  } else if (commandType === 'move') {
+    const dir = String(payload.dir || 'S').toUpperCase();
+    s.motion = ['F', 'B', 'L', 'R', 'S'].includes(dir) ? dir : 'S';
+    s.navState = 'idle';
+    s.navActive = false;
+  } else if (commandType === 'goto') {
+    s.motion = 'F';
+    s.navState = 'driving';
+    s.navActive = true;
+    s.targetLat = Number(payload.lat) || s.targetLat;
+    s.targetLng = Number(payload.lng) || s.targetLng;
+    s.wpTotal = payload.home ? 2 : 1;
+    s.wpIndex = 0;
+    s.wpReached = 0;
+  } else if (commandType === 'route') {
+    const pts = Array.isArray(payload.pts) ? payload.pts : [];
+    s.motion = 'F';
+    s.navState = 'driving';
+    s.navActive = true;
+    if (pts[0]) {
+      s.targetLat = Number(pts[0].lat) || s.targetLat;
+      s.targetLng = Number(pts[0].lng) || s.targetLng;
+    }
+    s.wpTotal = pts.length + (payload.home ? 1 : 0);
+    s.wpIndex = 0;
+    s.wpReached = 0;
+  }
+
+  APP_STATE.commands.unshift({
+    created_at: new Date().toISOString(),
+    command_type: commandType,
+    payload,
+    status: 'completed',
+    issued_by_email: 'test-sandbox'
+  });
+  if (APP_STATE.commands.length > 60) APP_STATE.commands.pop();
 }
 
 export function formatTime(iso) {

@@ -177,7 +177,7 @@ export async function runSystemDiagnostics(onNotify) {
     pass: vals.filter((v) => v.status === 'PASS').length,
     warn: vals.filter((v) => v.status === 'WARNING').length,
     fail: vals.filter((v) => v.status === 'FAIL').length,
-    note: APP_STATE.demoPreview ? 'Run against Simulation Preview' : `Mode: ${APP_STATE.settings.mode.toUpperCase()}`
+    note: APP_STATE.demoPreview ? 'Run against Test Sandbox' : `Mode: ${APP_STATE.settings.mode.toUpperCase()}`
   };
   APP_STATE.diagHistory.unshift(summary);
   renderTable();
@@ -218,6 +218,6 @@ export function initDiagnostics(onNotify) {
       const r = APP_STATE.diagResults[c.id] || { status: 'NOT TESTED', reading: '—', detail: '' };
       return [new Date().toISOString(), c.name, c.bus, r.status, r.reading, r.detail];
     });
-    exportCsv('raven-diagnostics-report.csv', ['timestamp', 'component', 'bus', 'status', 'reading', 'detail'], rows);
+    exportCsv('igris-diagnostics-report.csv', ['timestamp', 'component', 'bus', 'status', 'reading', 'detail'], rows);
   });
 }

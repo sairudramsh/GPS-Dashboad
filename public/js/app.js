@@ -1,7 +1,7 @@
 import { HARDWARE_SPEC } from './config.js';
 import {
   APP_STATE, persistSettings, persistThresholds, resetDefaultThresholds,
-  addLocalEvent, formatTime, exportCsv
+  resetSandboxState, addLocalEvent, formatTime, exportCsv
 } from './state.js';
 import {
   checkHealth, getSession, login, logout, setupAdmin,
@@ -53,7 +53,7 @@ function showToast(title, message, kind = 'info', ttlMs = 5500) {
 function switchView(viewName) {
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.nav === viewName));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === viewName));
-  document.getElementById('pageTitle').textContent = VIEW_TITLES[viewName] || 'RAVEN';
+  document.getElementById('pageTitle').textContent = VIEW_TITLES[viewName] || 'IGRIS';
   if (viewName === 'gps') invalidateGpsMap();
   if (viewName === 'analytics') refreshCloudAnalytics();
   // Close mobile sidebar
@@ -103,7 +103,7 @@ function renderEventFeed(containerId, items, emptyText) {
 
 function updateTopbarAndBanner() {
   const mode = APP_STATE.settings.mode;
-  const modeText = APP_STATE.demoPreview ? 'SIMULATION PREVIEW' : mode === 'local' ? 'LOCAL LAN' : 'REMOTE CLOUD';
+  const modeText = APP_STATE.demoPreview ? 'TEST SANDBOX' : mode === 'local' ? 'LOCAL LAN' : 'REMOTE CLOUD';
   document.getElementById('hdrModeText').textContent = modeText;
   document.getElementById('hdrModePill').className = `status-pill ${APP_STATE.demoPreview ? 'warn' : 'cyan'}`;
   document.getElementById('sidebarModeLabel').textContent = modeText;
@@ -115,7 +115,7 @@ function updateTopbarAndBanner() {
     espText.textContent = 'CLOUD BACKEND NOT CONFIGURED';
     espPill.className = 'status-pill warn';
   } else if (APP_STATE.online) {
-    espText.textContent = APP_STATE.demoPreview ? 'PREVIEW DATA' : 'ESP32 ONLINE';
+    espText.textContent = APP_STATE.demoPreview ? 'TEST SANDBOX' : 'ESP32 ONLINE';
     espPill.className = `status-pill ${APP_STATE.demoPreview ? 'warn' : 'ok'}`;
   } else {
     espText.textContent = 'ROBOT OFFLINE';
@@ -136,7 +136,7 @@ function updateTopbarAndBanner() {
   const signInBtn = document.getElementById('noticeSignIn');
   if (APP_STATE.demoPreview) {
     bar.hidden = false;
-    txt.textContent = 'SIMULATION PREVIEW ACTIVE — Displaying synthetic test telemetry for UI demonstration. Disable in Device Configuration for real hardware.';
+    txt.textContent = 'TEST SANDBOX ACTIVE — Displaying synthetic scenario data & virtual command loopback for testing. Disable in Device Configuration for real hardware.';
     signInBtn.hidden = true;
   } else if (mode === 'cloud' && APP_STATE.cloudConfigured === false) {
     bar.hidden = false;
@@ -448,9 +448,67 @@ function ingestTelemetry(raw, receivedAtIso, online) {
 
 function generatePreviewPacket() {
   demoStep += 1;
-  const lat = 17.4412 + Math.sin(demoStep * 0.12) * 0.00018;
-  const lng = 78.3910 + Math.cos(demoStep * 0.12) * 0.00018;
-  const frontCm = demoStep % 14 === 0 ? 19 : 72 + Math.round(Math.sin(demoStep * 0.3) * 18);
+  const s = APP_STATE.simState;
+  const scenario = APP_STATE.demoScenario || 'patrol';
+
+  if (scenario === 'patrol' && s.motion === 'F') {
+    s.lat = +(s.lat + Math.sin(demoStep * 0.25) * 0.00003).toFixed(6);
+    s.lng = +(s.lng + Math.cos(demoStep * 0.25) * 0.00003).toFixed(6);
+  }
+
+  if (scenario === 'offline') {
+    return {
+      temperature: null,
+      humidity: null,
+      gas_raw: null,
+      gas_voltage: null,
+      gas_percent: null,
+      soil_raw: null,
+      soil_percent: null,
+      front_cm: -1,
+      rear_cm: -1,
+      gps: { valid: false, lat: 0, lng: 0, satellites: 1, speed_kmph: 0, altitude_m: 0 },
+      robot: { motion: 'S', obstacle_front: false, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -86 },
+      nav: { state: 'waiting_gps', active: false, mission_done: false, wp_total: 0, wp_index: 0, wp_reached: 0, heading: null, start_lat: 0, start_lng: 0 }
+    };
+  }
+
+  if (scenario === 'obstacle') {
+    s.motion = 'S';
+    return {
+      temperature: 29.1,
+      humidity: 60.2,
+      gas_raw: 840,
+      gas_voltage: 1.02,
+      gas_percent: 21,
+      soil_raw: 2100,
+      soil_percent: 53,
+      front_cm: 14,
+      rear_cm: 88,
+      gps: { valid: true, lat: s.lat, lng: s.lng, satellites: 7, speed_kmph: 0, altitude_m: 542.1 },
+      robot: { motion: 'S', obstacle_front: true, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -59 },
+      nav: { state: 'avoiding_back', active: s.navActive, mission_done: false, wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 18.2, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
+    };
+  }
+
+  if (scenario === 'env_alert') {
+    return {
+      temperature: 43.2,
+      humidity: 88.0,
+      gas_raw: 3120,
+      gas_voltage: 2.51,
+      gas_percent: 78,
+      soil_raw: 2810,
+      soil_percent: 12,
+      front_cm: 64,
+      rear_cm: 91,
+      gps: { valid: true, lat: s.lat, lng: s.lng, satellites: 8, speed_kmph: s.motion === 'F' ? 1.2 : 0, altitude_m: 542.1 },
+      robot: { motion: s.motion, obstacle_front: false, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -61 },
+      nav: { state: s.navState, active: s.navActive, mission_done: false, wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 22.0, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
+    };
+  }
+
+  const frontCm = 68 + Math.round(Math.sin(demoStep * 0.3) * 16);
   return {
     temperature: +(28.4 + Math.sin(demoStep * 0.2) * 1.3).toFixed(1),
     humidity: +(61.5 + Math.cos(demoStep * 0.25) * 4.5).toFixed(1),
@@ -461,9 +519,9 @@ function generatePreviewPacket() {
     soil_percent: 51,
     front_cm: frontCm,
     rear_cm: 94,
-    gps: { valid: true, lat, lng, satellites: 8, speed_kmph: 1.4, altitude_m: 542.1 },
-    robot: { motion: 'F', obstacle_front: frontCm < 25, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -57 },
-    nav: { state: 'driving', active: true, mission_done: false, wp_total: 3, wp_index: 1, wp_reached: 1, heading: 84, target_lat: 17.4415, target_lng: 78.3914, distance_m: 24.5, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
+    gps: { valid: true, lat: s.lat, lng: s.lng, satellites: 8, speed_kmph: s.motion === 'F' ? 1.4 : 0, altitude_m: 542.1 },
+    robot: { motion: s.motion, obstacle_front: frontCm < 25, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -57 },
+    nav: { state: s.navState, active: s.navActive, mission_done: false, wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 24.5, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
   };
 }
 
@@ -753,7 +811,7 @@ function initFormsAndModals() {
   });
 
   document.getElementById('cfgSaveCloudBtn')?.addEventListener('click', async () => {
-    const id = devIdInp.value.trim() || 'raven-esp32-01';
+    const id = devIdInp.value.trim() || 'igris-esp32-01';
     persistSettings({ deviceId: id });
     syncModeBoxes();
     try {
@@ -765,20 +823,57 @@ function initFormsAndModals() {
     pollOnce();
   });
 
-  // Demo preview toggle
+  // Interactive Test Sandbox controls
   const demoBtn = document.getElementById('toggleDemoPreviewBtn');
   const demoBadge = document.getElementById('demoPreviewBadge');
+  const scenarioSel = document.getElementById('demoScenarioSelect');
+
+  function syncSandboxUi() {
+    if (scenarioSel) scenarioSel.value = APP_STATE.demoScenario;
+    if (demoBtn) demoBtn.textContent = APP_STATE.demoPreview ? 'Disable Test Sandbox' : 'Enable Test Sandbox';
+    if (demoBadge) {
+      demoBadge.textContent = APP_STATE.demoPreview ? 'TEST SANDBOX' : 'REAL DATA ONLY';
+      demoBadge.className = `state-pill ${APP_STATE.demoPreview ? 'warn' : ''}`;
+    }
+  }
+
+  scenarioSel?.addEventListener('change', () => {
+    APP_STATE.demoScenario = scenarioSel.value;
+    if (APP_STATE.demoPreview) pollOnce();
+  });
+
   demoBtn?.addEventListener('click', () => {
     APP_STATE.demoPreview = !APP_STATE.demoPreview;
-    demoBtn.textContent = APP_STATE.demoPreview ? 'Disable Simulation Preview' : 'Enable Simulation Preview';
-    demoBadge.textContent = APP_STATE.demoPreview ? 'SIMULATION PREVIEW' : 'REAL DATA ONLY';
-    demoBadge.className = `state-pill ${APP_STATE.demoPreview ? 'warn' : ''}`;
     if (!APP_STATE.demoPreview) {
       APP_STATE.online = false;
       APP_STATE.lastTelemetry = null;
     }
+    syncSandboxUi();
     pollOnce();
   });
+
+  document.getElementById('injectTestTickBtn')?.addEventListener('click', () => {
+    if (!APP_STATE.demoPreview) {
+      APP_STATE.demoPreview = true;
+      syncSandboxUi();
+    }
+    APP_STATE.demoScenario = scenarioSel?.value || 'patrol';
+    pollOnce();
+    showToast('Test packet injected', `Scenario: ${APP_STATE.demoScenario}`, 'info');
+  });
+
+  document.getElementById('resetSandboxBtn')?.addEventListener('click', () => {
+    resetSandboxState();
+    syncSandboxUi();
+    if (APP_STATE.demoPreview) pollOnce();
+    showToast('Sandbox reset', 'Virtual rover state reset to Normal Patrol.', 'info');
+  });
+
+  window.addEventListener('igris:sandbox-tick', () => {
+    if (APP_STATE.demoPreview) pollOnce();
+  });
+
+  syncSandboxUi();
 
   syncModeBoxes();
 
@@ -844,7 +939,7 @@ function initFormsAndModals() {
   document.getElementById('monExportCsvBtn')?.addEventListener('click', () => {
     const cols = ['received_at', 'temperature', 'humidity', 'gas_raw', 'gas_voltage', 'gas_percent', 'soil_raw', 'soil_percent', 'front_cm', 'rear_cm'];
     const rows = APP_STATE.history.map((r) => cols.map((c) => r[c] ?? ''));
-    exportCsv('raven-environmental-telemetry.csv', cols, rows);
+    exportCsv('igris-environmental-telemetry.csv', cols, rows);
   });
   document.getElementById('monClearHistBtn')?.addEventListener('click', () => {
     APP_STATE.history.length = 0;
@@ -857,12 +952,12 @@ function initFormsAndModals() {
     const src = APP_STATE.cloudHistory.length ? APP_STATE.cloudHistory : APP_STATE.history;
     const cols = ['received_at', 'temperature', 'humidity', 'gas_percent', 'soil_percent', 'front_cm', 'rear_cm'];
     const rows = src.map((r) => cols.map((c) => r[c] ?? ''));
-    exportCsv('raven-analytics-report.csv', cols, rows);
+    exportCsv('igris-analytics-report.csv', cols, rows);
   });
   document.getElementById('historySearch')?.addEventListener('input', renderMissionAndEventsTables);
   document.getElementById('historyExportBtn')?.addEventListener('click', () => {
     const rows = APP_STATE.events.map((e) => [e.created_at, e.severity, e.category, e.title, e.message]);
-    exportCsv('raven-event-audit-log.csv', ['created_at', 'severity', 'category', 'title', 'message'], rows);
+    exportCsv('igris-event-audit-log.csv', ['created_at', 'severity', 'category', 'title', 'message'], rows);
   });
 }
 

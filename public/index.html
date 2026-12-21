@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>RAVEN — Robotic Environmental Monitoring System</title>
-  <meta name="description" content="RAVEN — GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32">
+  <title>IGRIS — Robotic Environmental Monitoring System</title>
+  <meta name="description" content="IGRIS — GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
   <link rel="stylesheet" href="/css/app.css">
 </head>
@@ -34,7 +34,7 @@
           </svg>
         </div>
         <div class="brand-text">
-          <span class="brand-name">RAVEN</span>
+          <span class="brand-name">IGRIS</span>
           <span class="brand-sub">ROBOTIC ENV MONITOR</span>
         </div>
         <button id="closeSidebar" type="button" class="icon-btn mobile-only" aria-label="Close navigation">×</button>
@@ -71,7 +71,7 @@
         <div class="topbar-left">
           <button id="openSidebar" type="button" class="icon-btn mobile-only" aria-label="Open navigation">☰</button>
           <div>
-            <div class="page-eyebrow">RAVEN COMMAND CENTRE</div>
+            <div class="page-eyebrow">IGRIS COMMAND CENTRE</div>
             <h1 id="pageTitle" class="page-title">Overview</h1>
           </div>
         </div>
@@ -636,13 +636,13 @@
                 <div id="cfgCloudBox" class="sub-box">
                   <div class="kv-list compact">
                     <div><dt>Cloud Backend</dt><dd id="cfgCloudStatus">Checking...</dd></div>
-                    <div><dt>Target Device ID</dt><dd id="cfgDeviceIdDisplay">raven-esp32-01</dd></div>
+                    <div><dt>Target Device ID</dt><dd id="cfgDeviceIdDisplay">igris-esp32-01</dd></div>
                     <div><dt>Device Health</dt><dd id="cfgDeviceHealth">—</dd></div>
                     <div><dt>Last Seen</dt><dd id="cfgDeviceLastSeen">—</dd></div>
                   </div>
                   <label class="field">
                     <span>Device ID Filter (must match Vercel DEVICE_ID)</span>
-                    <input id="cfgDeviceIdInput" type="text" placeholder="raven-esp32-01">
+                    <input id="cfgDeviceIdInput" type="text" placeholder="igris-esp32-01">
                   </label>
                   <button id="cfgSaveCloudBtn" type="button" class="btn btn-gold btn-sm">Save Device ID &amp; Refresh</button>
                 </div>
@@ -650,10 +650,23 @@
             </article>
 
             <article class="panel">
-              <div class="panel-head"><h2>Offline Exhibition / Preview Sandbox</h2></div>
-              <p class="panel-sub">When physical hardware is powered off, you can explicitly load a clearly labeled simulation preview to inspect charts and UI layout. This is never used as real telemetry.</p>
+              <div class="panel-head"><h2>Interactive Test Sandbox &amp; Scenario Harness</h2></div>
+              <p class="panel-sub">For testing UI charts, 3D telemetry indicators, obstacle alarms, GPS states, and command controls without physical hardware. Strictly isolated from real telemetry.</p>
+              <div class="form-grid" style="margin-bottom:10px">
+                <label class="field">
+                  <span>Test Scenario Preset</span>
+                  <select id="demoScenarioSelect">
+                    <option value="patrol">Normal Patrol (All Sensors Valid + GPS Fix)</option>
+                    <option value="obstacle">Front Obstacle &lt; 25 cm (Safety Alert &amp; Auto-Stop)</option>
+                    <option value="offline">Sensor Offline / No Echo (DHT11 null, Ultrasonic -1, No GPS)</option>
+                    <option value="env_alert">Environmental Warning (High Gas 78% + Dry Soil 12%)</option>
+                  </select>
+                </label>
+              </div>
               <div class="btn-row">
-                <button id="toggleDemoPreviewBtn" type="button" class="btn btn-ghost btn-sm">Enable Simulation Preview</button>
+                <button id="toggleDemoPreviewBtn" type="button" class="btn btn-ghost btn-sm">Enable Test Sandbox</button>
+                <button id="injectTestTickBtn" type="button" class="btn btn-cyan btn-sm">Inject Test Packet Now</button>
+                <button id="resetSandboxBtn" type="button" class="btn btn-ghost btn-sm">Reset Sandbox</button>
                 <span id="demoPreviewBadge" class="state-pill">REAL DATA ONLY</span>
               </div>
 
@@ -765,7 +778,7 @@
   <div id="aboutModal" class="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
       <div class="modal-head">
-        <h2 id="aboutTitle">RAVEN — System Architecture</h2>
+        <h2 id="aboutTitle">IGRIS — System Architecture</h2>
         <button id="closeAboutModal" type="button" class="icon-btn" aria-label="Close">×</button>
       </div>
       <p><strong>Academic Project Title:</strong><br>GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32</p>

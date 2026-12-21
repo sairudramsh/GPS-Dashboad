@@ -106,4 +106,4 @@ try {
   process.exit(1);
 }
 
-console.log(`RAVEN build verification passed (${jsFiles.length} JS files checked, tests passed, zero errors).`);
+console.log(`IGRIS build verification passed (${jsFiles.length} JS files checked, tests passed, zero errors).`);

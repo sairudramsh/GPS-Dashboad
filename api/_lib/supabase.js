@@ -142,7 +142,7 @@ export async function ensurePrimaryDevice(deviceId, token) {
     prefer: 'resolution=merge-duplicates,return=minimal',
     body: [{
       device_id: deviceId,
-      name: 'RAVEN ESP32 Rover',
+      name: 'IGRIS ESP32 Rover',
       token_hash: hash,
       is_active: true,
       updated_at: new Date().toISOString()

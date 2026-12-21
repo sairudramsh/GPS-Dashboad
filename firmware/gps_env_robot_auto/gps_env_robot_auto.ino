@@ -1,5 +1,5 @@
 /*
-  RAVEN — GPS-Controlled Environmental Monitoring Robot
+  IGRIS — GPS-Controlled Environmental Monitoring Robot
   LOCAL + HTTPS CLOUD FIRMWARE
   Board : ESP32 DevKit V1 (ESP32-WROOM-32)
 

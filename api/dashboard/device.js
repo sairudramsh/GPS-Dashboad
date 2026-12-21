@@ -18,7 +18,7 @@ export default async function handler(req, res) {
 
   const env = getCloudEnv();
   const reqUrl = new URL(req.url, 'http://localhost');
-  const deviceId = (reqUrl.searchParams.get('device_id') || env.deviceId || 'raven-esp32-01').trim();
+  const deviceId = (reqUrl.searchParams.get('device_id') || env.deviceId || 'igris-esp32-01').trim();
 
   const [devices, acks] = await Promise.all([
     supabaseRest('devices', {

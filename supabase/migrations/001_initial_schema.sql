@@ -1,5 +1,5 @@
 -- ==============================================================================
--- RAVEN — GPS-Controlled Environmental Monitoring Robotic System
+-- IGRIS — GPS-Controlled Environmental Monitoring Robotic System
 -- Supabase PostgreSQL Initial Schema & Row Level Security Migration
 -- File: supabase/migrations/001_initial_schema.sql
 -- ==============================================================================
@@ -25,7 +25,7 @@ CREATE INDEX IF NOT EXISTS idx_user_profiles_role_approved
 CREATE TABLE IF NOT EXISTS public.devices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   device_id text NOT NULL UNIQUE,
-  name text NOT NULL DEFAULT 'RAVEN ESP32 Rover',
+  name text NOT NULL DEFAULT 'IGRIS ESP32 Rover',
   hardware_spec jsonb NOT NULL DEFAULT '{
     "mcu": "ESP32 DevKit V1 (ESP32-WROOM-32)",
     "camera": "ESP32-CAM",

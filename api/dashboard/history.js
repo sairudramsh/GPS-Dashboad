@@ -16,7 +16,7 @@ export default async function handler(req, res) {
 
   const env = getCloudEnv();
   const reqUrl = new URL(req.url, 'http://localhost');
-  const deviceId = (reqUrl.searchParams.get('device_id') || env.deviceId || 'raven-esp32-01').trim();
+  const deviceId = (reqUrl.searchParams.get('device_id') || env.deviceId || 'igris-esp32-01').trim();
   const limit = Math.max(1, Math.min(500, Number(reqUrl.searchParams.get('limit')) || 120));
   const hours = Math.max(1, Math.min(168, Number(reqUrl.searchParams.get('hours')) || 24));
   const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();

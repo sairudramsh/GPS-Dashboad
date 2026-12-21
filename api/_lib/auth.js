@@ -60,7 +60,7 @@ export function extractUserToken(req) {
     if (tok) return tok;
   }
   const cookies = parseCookies(req);
-  return cookies.raven_access_token || '';
+  return cookies.igris_access_token || '';
 }
 
 export async function authenticateUser(req, { requireOperator = false } = {}) {

@@ -1,6 +1,6 @@
 export const HARDWARE_SPEC = {
   projectTitle: 'GPS-Controlled Environmental Monitoring Robotic System Based on IoT and ESP32',
-  productName: 'RAVEN — Robotic Environmental Monitoring System',
+  productName: 'IGRIS — Robotic Environmental Monitoring System',
   mcu: 'ESP32 DevKit V1 (ESP32-WROOM-32)',
   camera: 'ESP32-CAM (Independent Wi-Fi Module)',
   obstacleThresholdCm: 25,
@@ -21,7 +21,7 @@ export const DEFAULT_THRESHOLDS = {
 export const DEFAULT_SETTINGS = {
   mode: 'cloud', // 'cloud' | 'local'
   localUrl: 'http://192.168.1.50',
-  deviceId: 'raven-esp32-01',
+  deviceId: 'igris-esp32-01',
   camStreamUrl: '',
   theme: 'gold',
   toasts: true,
@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS = {
   thresholds: { ...DEFAULT_THRESHOLDS }
 };
 
-const STORAGE_KEY = 'raven_dashboard_settings_v2';
+const STORAGE_KEY = 'igris_dashboard_settings_v2';
 
 export function loadSettings() {
   try {

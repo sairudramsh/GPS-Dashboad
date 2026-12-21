@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   const env = getCloudEnv();
   return sendJson(res, 200, {
     ok: true,
-    service: 'RAVEN Cloud API',
+    service: 'IGRIS Cloud API',
     cloudConfigured: env.supabaseReady,
     deviceConfigured: env.deviceReady,
     statusText: env.supabaseReady ? 'CLOUD BACKEND READY' : 'CLOUD BACKEND NOT CONFIGURED',

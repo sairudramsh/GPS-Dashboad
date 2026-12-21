@@ -62,7 +62,7 @@ export default async function handler(req, res) {
 
   const secure = isHttpsRequest(req);
   const maxAge = Math.min(Number(authData.expires_in) || 3600, 86400);
-  const cookie = serializeCookie('raven_access_token', accessToken, { maxAge, secure });
+  const cookie = serializeCookie('igris_access_token', accessToken, { maxAge, secure });
 
   return sendJson(res, 200, {
     ok: true,
