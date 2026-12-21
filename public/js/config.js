@@ -29,18 +29,34 @@ export const DEFAULT_SETTINGS = {
   thresholds: { ...DEFAULT_THRESHOLDS }
 };
 
-const STORAGE_KEY = 'igris_dashboard_settings_v2';
+const STORAGE_KEY = 'igris_dashboard_settings_v3';
+const LEGACY_STORAGE_KEY = 'igris_dashboard_settings_v2';
 
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_SETTINGS);
-    const parsed = JSON.parse(raw);
-    return {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-      thresholds: { ...DEFAULT_THRESHOLDS, ...(parsed.thresholds || {}) }
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        thresholds: { ...DEFAULT_THRESHOLDS, ...(parsed.thresholds || {}) }
+      };
+    }
+    // Migrate previous v2 settings while upgrading default audioAlert -> true
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      const migrated = {
+        ...DEFAULT_SETTINGS,
+        ...legacy,
+        audioAlert: true,
+        thresholds: { ...DEFAULT_THRESHOLDS, ...(legacy.thresholds || {}) }
+      };
+      saveSettings(migrated);
+      return migrated;
+    }
+    return structuredClone(DEFAULT_SETTINGS);
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }

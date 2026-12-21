@@ -93,7 +93,7 @@
 
         <div class="topbar-actions">
           <span id="hdrClock" class="clock-chip">--:--:--</span>
-          <button id="hdrAudioBtn" type="button" class="btn btn-ghost btn-sm" title="Toggle audible warning alerts" aria-pressed="false">Sound: OFF</button>
+          <button id="hdrAudioBtn" type="button" class="btn btn-cyan btn-sm" title="Toggle audible warning alerts" aria-pressed="true">Sound: ON</button>
           <button id="notifBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Notifications">
             Alerts <span id="notifCount" class="badge">0</span>
           </button>
@@ -434,7 +434,7 @@
                   <h2>HC-SR04 Obstacle &amp; Safety Monitor</h2>
                   <p class="panel-sub">Firmware protection threshold: 25 cm</p>
                 </div>
-                <label class="check-inline"><input type="checkbox" id="audioAlertToggle"> Audio alert</label>
+                <label class="check-inline"><input type="checkbox" id="audioAlertToggle" checked> Audio alert</label>
               </div>
               <div class="obstacle-grid">
                 <div class="obstacle-card" id="obsFrontCard">
