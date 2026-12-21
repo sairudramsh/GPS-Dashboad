@@ -37,9 +37,14 @@ export default async function handler(req, res) {
     return sendJson(res, 403, { ok: false, error: 'Invalid ADMIN_SETUP_KEY' });
   }
 
-  const existingAdmins = await supabaseRest('user_profiles', {
-    query: 'role=eq.admin&approved=eq.true&select=id&limit=1'
-  });
+  let existingAdmins;
+  try {
+    existingAdmins = await supabaseRest('user_profiles', {
+      query: 'role=eq.admin&approved=eq.true&select=id&limit=1'
+    });
+  } catch (err) {
+    return sendJson(res, err.statusCode || 500, { ok: false, error: err.message });
+  }
   if (Array.isArray(existingAdmins) && existingAdmins.length > 0) {
     return sendJson(res, 409, {
       ok: false,
@@ -76,17 +81,21 @@ export default async function handler(req, res) {
     return sendJson(res, 500, { ok: false, error: 'Failed to create Supabase Auth user' });
   }
 
-  await supabaseRest('user_profiles', {
-    method: 'POST',
-    prefer: 'return=minimal',
-    body: [{
-      id: userId,
-      email,
-      display_name: displayName,
-      role: 'admin',
-      approved: true
-    }]
-  });
+  try {
+    await supabaseRest('user_profiles', {
+      method: 'POST',
+      prefer: 'return=minimal',
+      body: [{
+        id: userId,
+        email,
+        display_name: displayName,
+        role: 'admin',
+        approved: true
+      }]
+    });
+  } catch (err) {
+    return sendJson(res, err.statusCode || 500, { ok: false, error: err.message });
+  }
 
   return sendJson(res, 201, {
     ok: true,

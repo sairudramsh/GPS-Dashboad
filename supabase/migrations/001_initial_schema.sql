@@ -226,6 +226,11 @@ REVOKE ALL ON TABLE public.robot_commands FROM anon;
 REVOKE ALL ON TABLE public.command_acknowledgements FROM anon;
 REVOKE ALL ON TABLE public.robot_events FROM anon;
 
+-- Ensure service_role and authenticated have explicit schema/table privileges (RLS enforces row policies for authenticated)
+GRANT USAGE ON SCHEMA public TO service_role, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+
 -- Grant only safe non-secret columns on devices to authenticated users
 GRANT SELECT (
   id, device_id, name, hardware_spec, is_active,
