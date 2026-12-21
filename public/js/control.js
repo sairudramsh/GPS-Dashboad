@@ -1,5 +1,5 @@
 import { HARDWARE_SPEC } from './config.js';
-import { APP_STATE, addLocalEvent, playObstacleTone } from './state.js';
+import { APP_STATE, persistSettings, addLocalEvent, playObstacleTone, playWarningTone } from './state.js';
 import { dispatchRobotCommand } from './api.js';
 
 let heldDir = null;
@@ -175,9 +175,9 @@ export function initRobotControl(onNotify) {
   if (audioToggle) {
     audioToggle.checked = Boolean(APP_STATE.settings.audioAlert);
     audioToggle.onchange = () => {
-      APP_STATE.settings.audioAlert = audioToggle.checked;
-      const pref = document.getElementById('prefAudio');
-      if (pref) pref.checked = audioToggle.checked;
+      persistSettings({ audioAlert: audioToggle.checked });
+      window.dispatchEvent(new CustomEvent('igris:audio-changed'));
+      if (audioToggle.checked) playWarningTone('ok', { force: true });
     };
   }
 
@@ -240,6 +240,13 @@ export function updateControlAndSafetyView(telemetry, online) {
 
   const fBlocked = Boolean(online && telemetry?.front_cm > 0 && telemetry.front_cm < HARDWARE_SPEC.obstacleThresholdCm);
   const rBlocked = Boolean(online && telemetry?.rear_cm > 0 && telemetry.rear_cm < HARDWARE_SPEC.obstacleThresholdCm);
+
+  const fWarn = Boolean(online && telemetry?.front_cm >= HARDWARE_SPEC.obstacleThresholdCm && telemetry.front_cm <= (APP_STATE.settings.thresholds.obstacleWarnCm || 45));
+  const rWarn = Boolean(online && telemetry?.rear_cm >= HARDWARE_SPEC.obstacleThresholdCm && telemetry.rear_cm <= (APP_STATE.settings.thresholds.obstacleWarnCm || 45));
+
+  if ((fWarn || rWarn) && !fBlocked && !rBlocked) {
+    playWarningTone('warn');
+  }
 
   if (fBlocked && !lastFrontBlocked) {
     addLocalEvent('danger', 'obstacle', 'Front obstacle (< 25 cm)', `Front HC-SR04 measured ${telemetry.front_cm} cm.`);

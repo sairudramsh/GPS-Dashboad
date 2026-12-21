@@ -1,7 +1,8 @@
 import { HARDWARE_SPEC } from './config.js';
 import {
   APP_STATE, persistSettings, persistThresholds, resetDefaultThresholds,
-  resetSandboxState, addLocalEvent, formatTime, exportCsv
+  resetSandboxState, addLocalEvent, formatTime, exportCsv,
+  playWarningTone, unlockAudioContext
 } from './state.js';
 import {
   checkHealth, getSession, login, logout, setupAdmin,
@@ -29,8 +30,13 @@ const VIEW_TITLES = {
 
 let pollTimer = null;
 let demoStep = 0;
+let lastWarnSignature = '';
+let wasEverOnline = false;
 
 function showToast(title, message, kind = 'info', ttlMs = 5500) {
+  if (kind === 'warn' || kind === 'danger') {
+    playWarningTone(kind);
+  }
   if (!APP_STATE.settings.toasts) return;
   const host = document.getElementById('toastRegion');
   if (!host) return;
@@ -266,20 +272,36 @@ function updateOverviewAndSensors(t, online) {
     document.getElementById('monSoilTime').textContent = '—';
   }
 
-  // Persistent Safety Alert Banner evaluation
+  // Persistent Safety Alert Banner & Audible Warning evaluation
   const dangerReasons = [];
+  const warnReasons = [];
   if (online && t) {
     if (t.front_cm > 0 && t.front_cm < HARDWARE_SPEC.obstacleThresholdCm) dangerReasons.push(`Front obstacle ${t.front_cm} cm`);
     if (t.rear_cm > 0 && t.rear_cm < HARDWARE_SPEC.obstacleThresholdCm) dangerReasons.push(`Rear obstacle ${t.rear_cm} cm`);
     if (t.temperature != null && t.temperature >= th.tempHigh) dangerReasons.push(`High Temp ${t.temperature} °C`);
     if (t.gas_percent != null && t.gas_percent >= th.gasHigh) dangerReasons.push(`Elevated MQ-135 Gas ${t.gas_percent}%`);
+    if (t.humidity != null && t.humidity >= th.humHigh) warnReasons.push(`High Humidity ${t.humidity}%`);
+    if (t.soil_percent != null && t.soil_percent < th.soilLow) warnReasons.push(`Dry Soil ${t.soil_percent}%`);
+    if (t.temperature == null || t.humidity == null) warnReasons.push('DHT11 Sensor Offline');
+  } else if (!online && wasEverOnline) {
+    warnReasons.push('Robot link lost / Offline');
   }
+  if (online) wasEverOnline = true;
+
+  const allWarnings = [...dangerReasons, ...warnReasons];
+  const warnSig = allWarnings.join('|');
+  if (warnSig && warnSig !== lastWarnSignature) {
+    const severity = dangerReasons.length > 0 ? 'danger' : 'warn';
+    addLocalEvent(severity, 'alert', dangerReasons.length > 0 ? 'Safety / Threshold Alert' : 'System / Sensor Warning', allWarnings.join(' · '));
+    playWarningTone(severity);
+  }
+  lastWarnSignature = warnSig;
 
   const banner = document.getElementById('alertBanner');
-  if (dangerReasons.length > 0) {
+  if (allWarnings.length > 0) {
     banner.hidden = false;
-    document.getElementById('alertTitle').textContent = 'SAFETY / ENVIRONMENTAL ALERT';
-    document.getElementById('alertMessage').textContent = dangerReasons.join(' · ');
+    document.getElementById('alertTitle').textContent = dangerReasons.length > 0 ? 'SAFETY / ENVIRONMENTAL ALERT' : 'SYSTEM WARNING';
+    document.getElementById('alertMessage').textContent = allWarnings.join(' · ');
   } else if (!APP_STATE.estop.active) {
     banner.hidden = true;
   }
@@ -847,6 +869,8 @@ function initFormsAndModals() {
     if (!APP_STATE.demoPreview) {
       APP_STATE.online = false;
       APP_STATE.lastTelemetry = null;
+      wasEverOnline = false;
+      lastWarnSignature = '';
     }
     syncSandboxUi();
     pollOnce();
@@ -926,14 +950,40 @@ function initFormsAndModals() {
     prefToasts.onchange = () => persistSettings({ toasts: prefToasts.checked });
   }
   const prefAudio = document.getElementById('prefAudio');
-  if (prefAudio) {
-    prefAudio.checked = APP_STATE.settings.audioAlert;
-    prefAudio.onchange = () => {
-      persistSettings({ audioAlert: prefAudio.checked });
-      const tgl = document.getElementById('audioAlertToggle');
-      if (tgl) tgl.checked = prefAudio.checked;
-    };
+  const hdrAudioBtn = document.getElementById('hdrAudioBtn');
+
+  function syncAudioUi() {
+    const enabled = Boolean(APP_STATE.settings.audioAlert);
+    if (prefAudio) prefAudio.checked = enabled;
+    const ctrlAudio = document.getElementById('audioAlertToggle');
+    if (ctrlAudio) ctrlAudio.checked = enabled;
+    if (hdrAudioBtn) {
+      hdrAudioBtn.textContent = enabled ? 'Sound: ON' : 'Sound: OFF';
+      hdrAudioBtn.setAttribute('aria-pressed', String(enabled));
+      hdrAudioBtn.className = `btn btn-sm ${enabled ? 'btn-cyan' : 'btn-ghost'}`;
+    }
   }
+
+  function setAudioEnabled(enabled) {
+    persistSettings({ audioAlert: Boolean(enabled) });
+    syncAudioUi();
+    if (enabled) {
+      unlockAudioContext();
+      playWarningTone('ok', { force: true });
+      showToast('Warning sounds enabled', 'Audible alerts will play for safety, threshold, and sensor warnings.', 'ok');
+    } else {
+      showToast('Warning sounds muted', 'Visual alerts remain active.', 'info');
+    }
+  }
+
+  hdrAudioBtn?.addEventListener('click', () => setAudioEnabled(!APP_STATE.settings.audioAlert));
+  if (prefAudio) {
+    prefAudio.onchange = () => setAudioEnabled(prefAudio.checked);
+  }
+  window.addEventListener('igris:audio-changed', syncAudioUi);
+  document.addEventListener('pointerdown', unlockAudioContext, { once: true });
+  document.addEventListener('keydown', unlockAudioContext, { once: true });
+  syncAudioUi();
 
   // Exports & Filters
   document.getElementById('monExportCsvBtn')?.addEventListener('click', () => {

@@ -164,22 +164,60 @@ export function exportCsv(filename, columns, rows) {
 }
 
 let audioCtx = null;
-export function playObstacleTone() {
-  if (!APP_STATE.settings.audioAlert) return;
+let lastToneAt = 0;
+
+export function unlockAudioContext() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
+    if (!Ctx) return null;
     if (!audioCtx) audioCtx = new Ctx();
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.value = 680;
-    gain.gain.value = 0.08;
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + 0.14);
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
   } catch {
-    // Ignore autoplay restriction
+    return null;
   }
+}
+
+export function playWarningTone(severity = 'warn', { force = false } = {}) {
+  if (!force && !APP_STATE.settings.audioAlert) return;
+  const nowMs = Date.now();
+  if (!force && nowMs - lastToneAt < 900) return;
+  lastToneAt = nowMs;
+
+  const ctx = unlockAudioContext();
+  if (!ctx) return;
+
+  try {
+    const base = ctx.currentTime;
+    const isDanger = severity === 'danger' || severity === 'critical';
+    const notes = isDanger
+      ? [{ f: 880, d: 0.11, gap: 0.14 }, { f: 660, d: 0.11, gap: 0.28 }, { f: 880, d: 0.14, gap: 0 }]
+      : severity === 'ok'
+        ? [{ f: 523, d: 0.08, gap: 0.1 }, { f: 659, d: 0.1, gap: 0 }]
+        : [{ f: 587, d: 0.1, gap: 0.13 }, { f: 440, d: 0.12, gap: 0 }];
+
+    let offset = 0;
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isDanger ? 'sawtooth' : 'triangle';
+      osc.frequency.value = n.f;
+      gain.gain.setValueAtTime(0.001, base + offset);
+      gain.gain.exponentialRampToValueAtTime(isDanger ? 0.12 : 0.09, base + offset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, base + offset + n.d);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(base + offset);
+      osc.stop(base + offset + n.d + 0.01);
+      offset += n.gap || n.d;
+    }
+  } catch {
+    // Ignore browser autoplay restrictions until user gesture
+  }
+}
+
+export function playObstacleTone() {
+  playWarningTone('danger');
 }
