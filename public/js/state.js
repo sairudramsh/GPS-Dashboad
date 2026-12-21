@@ -166,13 +166,13 @@ export function exportCsv(filename, columns, rows) {
 let audioCtx = null;
 let lastToneAt = 0;
 
-export function unlockAudioContext() {
+export async function unlockAudioContext() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
     if (!audioCtx) audioCtx = new Ctx();
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
+      await audioCtx.resume();
     }
     return audioCtx;
   } catch {
@@ -180,41 +180,42 @@ export function unlockAudioContext() {
   }
 }
 
-export function playWarningTone(severity = 'warn', { force = false } = {}) {
-  if (!force && !APP_STATE.settings.audioAlert) return;
+export async function playWarningTone(severity = 'warn', { force = false } = {}) {
+  if (!force && !APP_STATE.settings.audioAlert) return false;
   const nowMs = Date.now();
-  if (!force && nowMs - lastToneAt < 900) return;
+  if (!force && nowMs - lastToneAt < 900) return false;
   lastToneAt = nowMs;
 
-  const ctx = unlockAudioContext();
-  if (!ctx) return;
+  const ctx = await unlockAudioContext();
+  if (!ctx || ctx.state !== 'running') return false;
 
   try {
-    const base = ctx.currentTime;
+    const base = ctx.currentTime + 0.02;
     const isDanger = severity === 'danger' || severity === 'critical';
     const notes = isDanger
-      ? [{ f: 880, d: 0.11, gap: 0.14 }, { f: 660, d: 0.11, gap: 0.28 }, { f: 880, d: 0.14, gap: 0 }]
+      ? [{ f: 920, d: 0.16, gap: 0.2 }, { f: 680, d: 0.16, gap: 0.2 }, { f: 920, d: 0.22, gap: 0 }]
       : severity === 'ok'
-        ? [{ f: 523, d: 0.08, gap: 0.1 }, { f: 659, d: 0.1, gap: 0 }]
-        : [{ f: 587, d: 0.1, gap: 0.13 }, { f: 440, d: 0.12, gap: 0 }];
+        ? [{ f: 523, d: 0.1, gap: 0.12 }, { f: 659, d: 0.14, gap: 0 }]
+        : [{ f: 620, d: 0.15, gap: 0.19 }, { f: 460, d: 0.18, gap: 0 }];
 
     let offset = 0;
     for (const n of notes) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = isDanger ? 'sawtooth' : 'triangle';
+      osc.type = isDanger ? 'square' : 'triangle';
       osc.frequency.value = n.f;
       gain.gain.setValueAtTime(0.001, base + offset);
-      gain.gain.exponentialRampToValueAtTime(isDanger ? 0.12 : 0.09, base + offset + 0.015);
+      gain.gain.linearRampToValueAtTime(isDanger ? 0.28 : 0.24, base + offset + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, base + offset + n.d);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(base + offset);
-      osc.stop(base + offset + n.d + 0.01);
+      osc.stop(base + offset + n.d + 0.02);
       offset += n.gap || n.d;
     }
+    return true;
   } catch {
-    // Ignore browser autoplay restrictions until user gesture
+    return false;
   }
 }
 

@@ -861,6 +861,7 @@ function initFormsAndModals() {
 
   scenarioSel?.addEventListener('change', () => {
     APP_STATE.demoScenario = scenarioSel.value;
+    lastWarnSignature = '';
     if (APP_STATE.demoPreview) pollOnce();
   });
 
@@ -876,12 +877,14 @@ function initFormsAndModals() {
     pollOnce();
   });
 
-  document.getElementById('injectTestTickBtn')?.addEventListener('click', () => {
+  document.getElementById('injectTestTickBtn')?.addEventListener('click', async () => {
+    await unlockAudioContext();
     if (!APP_STATE.demoPreview) {
       APP_STATE.demoPreview = true;
       syncSandboxUi();
     }
     APP_STATE.demoScenario = scenarioSel?.value || 'patrol';
+    lastWarnSignature = '';
     pollOnce();
     showToast('Test packet injected', `Scenario: ${APP_STATE.demoScenario}`, 'info');
   });
@@ -968,21 +971,38 @@ function initFormsAndModals() {
     persistSettings({ audioAlert: Boolean(enabled) });
     syncAudioUi();
     if (enabled) {
-      unlockAudioContext();
-      playWarningTone('ok', { force: true });
-      showToast('Warning sounds enabled', 'Audible alerts will play for safety, threshold, and sensor warnings.', 'ok');
+      playWarningTone('ok', { force: true }).then((played) => {
+        showToast(
+          'Warning sounds enabled',
+          played ? 'Audible alerts are active for safety, threshold, and sensor warnings.' : 'Click anywhere once on the page if your browser muted audio.',
+          'ok'
+        );
+      });
     } else {
       showToast('Warning sounds muted', 'Visual alerts remain active.', 'info');
     }
   }
+
+  document.getElementById('testAudioBtn')?.addEventListener('click', async () => {
+    if (!APP_STATE.settings.audioAlert) {
+      persistSettings({ audioAlert: true });
+      syncAudioUi();
+    }
+    const played = await playWarningTone('danger', { force: true });
+    showToast(
+      played ? 'Warning sound played' : 'Browser blocked audio',
+      played ? 'Danger alarm tone played via WebAudio.' : 'Check your tab mute / OS speaker volume and try clicking again.',
+      played ? 'ok' : 'warn'
+    );
+  });
 
   hdrAudioBtn?.addEventListener('click', () => setAudioEnabled(!APP_STATE.settings.audioAlert));
   if (prefAudio) {
     prefAudio.onchange = () => setAudioEnabled(prefAudio.checked);
   }
   window.addEventListener('igris:audio-changed', syncAudioUi);
-  document.addEventListener('pointerdown', unlockAudioContext, { once: true });
-  document.addEventListener('keydown', unlockAudioContext, { once: true });
+  document.addEventListener('pointerdown', () => { unlockAudioContext(); });
+  document.addEventListener('keydown', () => { unlockAudioContext(); });
   syncAudioUi();
 
   // Exports & Filters

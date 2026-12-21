@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS = {
   camStreamUrl: '',
   theme: 'gold',
   toasts: true,
-  audioAlert: false,
+  audioAlert: true,
   thresholds: { ...DEFAULT_THRESHOLDS }
 };
 

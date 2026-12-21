@@ -667,6 +667,7 @@
               <div class="btn-row">
                 <button id="toggleDemoPreviewBtn" type="button" class="btn btn-ghost btn-sm">Enable Test Sandbox</button>
                 <button id="injectTestTickBtn" type="button" class="btn btn-cyan btn-sm">Inject Test Packet Now</button>
+                <button id="testAudioBtn" type="button" class="btn btn-gold btn-sm">Test Warning Sound</button>
                 <button id="resetSandboxBtn" type="button" class="btn btn-ghost btn-sm">Reset Sandbox</button>
                 <span id="demoPreviewBadge" class="state-pill">REAL DATA ONLY</span>
               </div>
@@ -728,7 +729,7 @@
                   </select>
                 </label>
                 <label class="check-inline"><input type="checkbox" id="prefToasts" checked> Enable toast notifications</label>
-                <label class="check-inline"><input type="checkbox" id="prefAudio"> Enable audio obstacle warning (off by default)</label>
+                <label class="check-inline"><input type="checkbox" id="prefAudio" checked> Enable audible warning alerts (default ON)</label>
                 <div class="sub-box">
                   <div class="kv-list compact">
                     <div><dt>Signed-In User</dt><dd id="profEmail">Not signed in</dd></div>
