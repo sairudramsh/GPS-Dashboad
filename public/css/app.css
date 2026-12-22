@@ -335,8 +335,61 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--cyan)
   .mobile-only { display: inline-grid; place-items: center; }
   .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 260px; transform: translateX(-105%); transition: transform 0.2s ease; }
   .sidebar.open { transform: translateX(0); }
-  .grid-2, .form-grid.two-col, .obstacle-grid { grid-template-columns: 1fr; }
+  .grid-2, .form-grid.two-col, .obstacle-grid, .obs-topview-grid, .nav-progress-summary { grid-template-columns: 1fr; }
   .topbar { padding: 10px 14px; }
   .content { padding: 14px; }
   .dpad { grid-template-columns: repeat(3, 94px); grid-template-rows: repeat(3, 66px); }
 }
+
+/* Obstacle Awareness Upgrades */
+.obs-topview-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; align-items: center; }
+.obs-diagram-box {
+  display: grid; place-items: center; padding: 10px; border-radius: 12px;
+  background: radial-gradient(circle at 50% 50%, #131c31 0%, #080c15 80%);
+  border: 1px solid var(--border-soft);
+}
+.obs-state-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.obs-step-chip {
+  padding: 6px 8px; border-radius: 7px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
+  border: 1px solid var(--border-soft); background: var(--bg-elev); color: var(--muted);
+}
+.obs-step-chip.active { border-color: var(--cyan); background: rgba(34, 211, 238, 0.16); color: #cffafe; }
+.obs-step-chip.active.ok { border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+.obs-step-chip.active.warn { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.obs-step-chip.active.danger { border-color: rgba(239, 68, 68, 0.7); background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+
+/* GPS Sub-tabs, Saved Locations & Route Progress */
+.subtab-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+.subtab-btn {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-soft);
+  background: var(--bg-elev); color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.subtab-btn.active { border-color: var(--border); background: rgba(212, 175, 55, 0.14); color: var(--gold-hi); }
+
+.nav-progress-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.nav-kpi {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--bg-elev);
+  display: grid; gap: 2px;
+}
+.nav-kpi span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.nav-kpi strong { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.progress-track { width: 100%; height: 8px; border-radius: 999px; background: #0a0e17; border: 1px solid var(--border-soft); overflow: hidden; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, var(--gold), var(--cyan)); transition: width 0.25s ease; }
+
+.saved-loc-list { display: grid; gap: 8px; margin-top: 10px; max-height: 310px; overflow-y: auto; }
+.saved-loc-card {
+  padding: 10px; border-radius: 10px; border: 1px solid var(--border-soft); background: var(--bg-elev);
+  display: grid; gap: 6px;
+}
+.saved-loc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.saved-loc-desc { font-size: 12px; color: var(--muted); }
+.wp-actions { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.leaflet-popup-content { color: #0f172a; font-size: 12px; }
+.leaflet-popup-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.leaflet-popup-actions button {
+  padding: 3px 7px; border-radius: 5px; border: 1px solid #334155; background: #0f172a; color: #f8fafc;
+  font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.leaflet-popup-actions button.primary { background: #b88c24; color: #090c12; border-color: #d4af37; }
+.leaflet-popup-actions button.danger { background: #b91c1c; border-color: #ef4444; }

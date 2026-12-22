@@ -84,6 +84,67 @@ export async function sendCloudCommand(deviceId, commandType, payload = {}) {
   });
 }
 
+// --- Saved Locations & Saved Routes API ---
+export async function fetchCloudLocations(deviceId) {
+  return fetchJson(`/api/dashboard/locations?device_id=${encodeURIComponent(deviceId)}`);
+}
+
+export async function saveCloudLocation(deviceId, payload) {
+  return fetchJson('/api/dashboard/locations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device_id: deviceId, ...payload })
+  });
+}
+
+export async function updateCloudLocation(deviceId, id, payload) {
+  return fetchJson(`/api/dashboard/locations?id=${encodeURIComponent(id)}&device_id=${encodeURIComponent(deviceId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device_id: deviceId, ...payload })
+  });
+}
+
+export async function deleteCloudLocation(deviceId, id) {
+  return fetchJson(`/api/dashboard/locations?id=${encodeURIComponent(id)}&device_id=${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function fetchCloudRoutes(deviceId) {
+  return fetchJson(`/api/dashboard/routes?device_id=${encodeURIComponent(deviceId)}`);
+}
+
+export async function saveCloudRoute(deviceId, payload) {
+  return fetchJson('/api/dashboard/routes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device_id: deviceId, ...payload })
+  });
+}
+
+export async function updateCloudRoute(deviceId, id, payload) {
+  return fetchJson(`/api/dashboard/routes?id=${encodeURIComponent(id)}&device_id=${encodeURIComponent(deviceId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device_id: deviceId, ...payload })
+  });
+}
+
+export async function deleteCloudRoute(deviceId, id) {
+  return fetchJson(`/api/dashboard/routes?id=${encodeURIComponent(id)}&device_id=${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function ackCloudObstacleEvent(deviceId, eventId) {
+  return fetchJson('/api/dashboard/obstacle-ack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device_id: deviceId, event_id: eventId })
+  });
+}
+
 // --- Local LAN ESP32 HTTP Mode ---
 export async function fetchLocalData(baseUrl) {
   const base = cleanLocalBase(baseUrl);
@@ -108,13 +169,20 @@ export async function sendLocalCommand(baseUrl, commandType, payload = {}) {
     path = '/stop';
   } else if (commandType === 'cancel') {
     path = '/cancel';
+  } else if (commandType === 'start') {
+    path = '/start';
+  } else if (commandType === 'pause') {
+    path = '/pause';
+  } else if (commandType === 'resume') {
+    path = '/resume';
   } else if (commandType === 'goto') {
     const home = payload.home ? '&home=1' : '';
     path = `/goto?lat=${encodeURIComponent(payload.lat)}&lng=${encodeURIComponent(payload.lng)}${home}`;
   } else if (commandType === 'route') {
     const pts = (payload.pts || []).map((p) => `${p.lat},${p.lng}`).join(';');
     const home = payload.home ? '&home=1' : '';
-    path = `/route?pts=${encodeURIComponent(pts)}${home}`;
+    const stage = payload.auto_start === false ? '&stage=1' : '';
+    path = `/route?pts=${encodeURIComponent(pts)}${home}${stage}`;
   } else {
     throw new Error(`Unsupported local command: ${commandType}`);
   }

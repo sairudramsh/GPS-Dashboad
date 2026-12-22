@@ -302,40 +302,69 @@
           </article>
         </section>
 
-        <!-- 3. GPS NAVIGATION -->
+        <!-- 3. GPS NAVIGATION, SAVED LOCATIONS & ROUTE PLANNER -->
         <section class="view" data-view="gps">
           <div class="grid-2-1">
-            <article class="panel map-panel">
-              <div class="panel-head">
-                <div>
-                  <h2>Interactive GPS Navigation &amp; Waypoint Planner</h2>
-                  <p class="panel-sub">Leaflet + OpenStreetMap · Max 20 waypoints · Straight-line course navigation</p>
+            <div class="stack-col">
+              <article class="panel map-panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>Interactive GPS Map, Saved Locations &amp; Route Preview</h2>
+                    <p class="panel-sub">Leaflet + OpenStreetMap · Max 20 waypoints · Click saved location markers for actions</p>
+                  </div>
+                  <span class="state-pill" id="gpsStateBadge">GPS SIGNAL LOST</span>
                 </div>
-                <span class="state-pill" id="gpsStateBadge">GPS SIGNAL LOST</span>
-              </div>
 
-              <div class="map-toolbar">
-                <button id="mapPickBtn" type="button" class="btn btn-ghost btn-sm">Click Map: Add Waypoint</button>
-                <label class="check-inline"><input type="checkbox" id="mapFollowRobot" checked> Follow robot</label>
-                <label class="check-inline"><input type="checkbox" id="mapReturnHome"> Return home (home=1)</label>
-                <button id="mapCenterRobotBtn" type="button" class="btn btn-ghost btn-sm">Center on Robot</button>
-              </div>
+                <div class="map-toolbar">
+                  <button id="mapPickBtn" type="button" class="btn btn-ghost btn-sm">Click Map: Add Waypoint</button>
+                  <label class="check-inline"><input type="checkbox" id="mapFollowRobot" checked> Follow robot</label>
+                  <label class="check-inline"><input type="checkbox" id="mapShowSaved" checked> Saved locations</label>
+                  <label class="check-inline"><input type="checkbox" id="mapReturnHome"> Return home (home=1)</label>
+                  <button id="mapCenterRobotBtn" type="button" class="btn btn-ghost btn-sm">Center on Robot</button>
+                </div>
 
-              <div class="manual-coord-row">
-                <input id="manualLat" type="number" step="0.000001" placeholder="Latitude (e.g. 17.441200)" aria-label="Latitude">
-                <input id="manualLng" type="number" step="0.000001" placeholder="Longitude (e.g. 78.391000)" aria-label="Longitude">
-                <button id="addCoordBtn" type="button" class="btn btn-ghost btn-sm">Add Waypoint</button>
-                <button id="clearWpsBtn" type="button" class="btn btn-ghost btn-sm">Clear All</button>
-              </div>
+                <div id="gpsMap" class="gps-map" aria-label="OpenStreetMap rover navigation map"></div>
 
-              <div id="gpsMap" class="gps-map" aria-label="OpenStreetMap rover navigation map"></div>
+                <p class="honest-note">
+                  Technical note: NEO-6M GPS has no compass/magnetometer. The ESP32 determines heading from GPS course while driving forward above 0.8 km/h (~3 m arrival radius). Waypoint segments are straight-line targets, not road-following autonomous driving.
+                </p>
+              </article>
 
-              <p class="honest-note">
-                Technical note: NEO-6M GPS has no compass/magnetometer. The ESP32 determines heading from GPS course while driving forward above 0.8 km/h and executes timed turns (~3 m arrival radius). Waypoint segments are straight-line targets, not road-following autonomous driving.
-              </p>
-            </article>
+              <!-- Active Route Navigation Progress & Controls (Feature 3) -->
+              <article class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>Route Navigation Progress &amp; Execution Controls</h2>
+                    <p class="panel-sub">Driven strictly by ESP32 acknowledgements and live telemetry — waypoints mark reached only when confirmed by robot.</p>
+                  </div>
+                  <span class="state-pill" id="navLifecycleBadge">IDLE</span>
+                </div>
+
+                <div class="nav-progress-summary">
+                  <div class="nav-kpi"><span>Active Route</span><strong id="navActiveRouteName">None selected</strong></div>
+                  <div class="nav-kpi"><span>Current Waypoint</span><strong id="navCurWpTxt">—</strong></div>
+                  <div class="nav-kpi"><span>Next Waypoint</span><strong id="navNextWpTxt">—</strong></div>
+                  <div class="nav-kpi"><span>Completed / Remaining</span><strong id="navWpCountsTxt">0 completed · 0 remaining</strong></div>
+                  <div class="nav-kpi"><span>Distance to Active WP</span><strong id="navActiveDistTxt">—</strong></div>
+                  <div class="nav-kpi"><span>Completion</span><strong id="navCompletionPctTxt">0%</strong></div>
+                </div>
+
+                <div class="progress-track" aria-label="Route completion progress">
+                  <div id="navProgressBar" class="progress-fill" style="width:0%"></div>
+                </div>
+
+                <div class="btn-row" style="margin-top:12px">
+                  <button id="navSendRouteBtn" type="button" class="btn btn-cyan btn-sm">1. Send Route to Robot</button>
+                  <button id="navStartBtn" type="button" class="btn btn-gold btn-sm">2. Start Navigation</button>
+                  <button id="navPauseBtn" type="button" class="btn btn-ghost btn-sm">Pause</button>
+                  <button id="navResumeBtn" type="button" class="btn btn-ghost btn-sm">Resume</button>
+                  <button id="navStopBtn" type="button" class="btn btn-danger btn-sm">Stop Navigation</button>
+                </div>
+              </article>
+            </div>
 
             <div class="stack-col">
+              <!-- Live GPS Telemetry -->
               <article class="panel">
                 <div class="panel-head"><h2>Live GPS &amp; Mission Telemetry</h2></div>
                 <dl class="kv-list">
@@ -346,22 +375,108 @@
                   <div><dt>Speed</dt><dd id="gpsSpeedTxt">0.0 km/h</dd></div>
                   <div><dt>Altitude</dt><dd id="gpsAltTxt">0.0 m</dd></div>
                   <div><dt>Course Heading</dt><dd id="gpsHeadingTxt">Unavailable</dd></div>
-                  <div><dt>Mission State</dt><dd id="gpsNavStateTxt">idle</dd></div>
+                  <div><dt>Mission State</dt><dd id="gpsNavStateTxt">offline</dd></div>
                   <div><dt>Target Waypoint</dt><dd id="gpsTargetTxt">—</dd></div>
                   <div><dt>Distance / Bearing</dt><dd id="gpsDistBearTxt">—</dd></div>
                   <div><dt>Progress</dt><dd id="gpsProgressTxt">0 reached / 0 total</dd></div>
                 </dl>
               </article>
 
+              <!-- Tabbed Planner & Saved Locations -->
               <article class="panel">
-                <div class="panel-head">
-                  <h2>Planned Waypoints (<span id="wpCountLabel">0</span>/20)</h2>
+                <div class="subtab-bar" role="tablist" aria-label="GPS workspace panels">
+                  <button type="button" class="subtab-btn active" data-gps-tab="planner" role="tab" aria-selected="true">GPS Route Planner</button>
+                  <button type="button" class="subtab-btn" data-gps-tab="locations" role="tab" aria-selected="false">Saved Locations (<span id="savedLocCountBadge">0</span>)</button>
                 </div>
-                <ol id="wpList" class="wp-list"></ol>
-                <div class="btn-stack">
-                  <button id="startGotoBtn" type="button" class="btn btn-cyan btn-sm full-width">Start Single Destination (/goto)</button>
-                  <button id="startRouteBtn" type="button" class="btn btn-gold btn-sm full-width">Start Multi-Waypoint Route (/route)</button>
-                  <button id="cancelMissionBtn" type="button" class="btn btn-danger btn-sm full-width">Cancel Mission (/cancel)</button>
+
+                <!-- Tab A: Route Planner -->
+                <div id="gpsTabPlanner" class="gps-tab-pane active">
+                  <div class="form-grid" style="gap:8px">
+                    <label class="field">
+                      <span>Saved Routes (<span id="savedRouteCountBadge">0</span>)</span>
+                      <select id="savedRouteSelect">
+                        <option value="">-- New Unsaved Route Draft --</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>Route Name</span>
+                      <input id="routeNameInput" type="text" placeholder="e.g. Morning Soil Survey Route" maxlength="80">
+                    </label>
+                    <div id="routeMetaInfo" class="muted-label">Draft not saved yet.</div>
+                    <div class="btn-row">
+                      <button id="routeSaveBtn" type="button" class="btn btn-gold btn-xs">Save Route</button>
+                      <button id="routeNewBtn" type="button" class="btn btn-ghost btn-xs">New</button>
+                      <button id="routeDupBtn" type="button" class="btn btn-ghost btn-xs">Duplicate</button>
+                      <button id="routeDelBtn" type="button" class="btn btn-danger btn-xs">Delete</button>
+                    </div>
+                  </div>
+
+                  <div class="sub-box" style="margin-top:10px">
+                    <div class="btn-row">
+                      <select id="routeAddSavedSelect" aria-label="Add from saved locations" style="flex:1;min-width:140px">
+                        <option value="">Add from Saved Locations...</option>
+                      </select>
+                      <button id="routeAddSavedBtn" type="button" class="btn btn-cyan btn-xs">+ Add</button>
+                    </div>
+                    <div class="manual-coord-row" style="margin-bottom:0">
+                      <input id="manualLat" type="number" step="0.000001" placeholder="Lat (e.g. 17.441200)" aria-label="Latitude">
+                      <input id="manualLng" type="number" step="0.000001" placeholder="Lng (e.g. 78.391000)" aria-label="Longitude">
+                      <button id="addCoordBtn" type="button" class="btn btn-ghost btn-xs">Add Coord</button>
+                    </div>
+                  </div>
+
+                  <div class="panel-head" style="margin-top:12px;margin-bottom:6px">
+                    <span class="sub-heading" style="margin:0">Planned Waypoints (<span id="wpCountLabel">0</span>/20)</span>
+                    <div class="btn-row">
+                      <button id="previewRouteBtn" type="button" class="btn btn-ghost btn-xs">Preview Map</button>
+                      <button id="clearWpsBtn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+                    </div>
+                  </div>
+                  <ol id="wpList" class="wp-list"></ol>
+
+                  <div class="btn-stack">
+                    <button id="startRouteBtn" type="button" class="btn btn-gold btn-sm full-width">Send &amp; Start Route Immediately (/route)</button>
+                    <button id="startGotoBtn" type="button" class="btn btn-ghost btn-sm full-width">Quick Single Destination (/goto WP #1)</button>
+                    <button id="cancelMissionBtn" type="button" class="btn btn-danger btn-xs full-width">Cancel Mission (/cancel)</button>
+                  </div>
+                </div>
+
+                <!-- Tab B: Saved GPS Locations -->
+                <div id="gpsTabLocations" class="gps-tab-pane" hidden>
+                  <div class="form-grid" style="gap:8px">
+                    <div class="btn-row">
+                      <button id="locCaptureRobotBtn" type="button" class="btn btn-cyan btn-sm full-width">Use Current Robot GPS &amp; Env Snapshot</button>
+                    </div>
+                    <div id="locGpsCaptureHint" class="muted-label">Requires valid live GPS fix (gps.valid = true).</div>
+                    <label class="field">
+                      <span>Location Name</span>
+                      <input id="locNameInput" type="text" placeholder="e.g. Agricultural Field" maxlength="80">
+                    </label>
+                    <div class="form-grid two-col" style="gap:8px">
+                      <label class="field"><span>Latitude</span><input id="locLatInput" type="number" step="0.000001" placeholder="17.441200"></label>
+                      <label class="field"><span>Longitude</span><input id="locLngInput" type="number" step="0.000001" placeholder="78.391000"></label>
+                    </div>
+                    <label class="field">
+                      <span>Description (Optional)</span>
+                      <input id="locDescInput" type="text" placeholder="Soil monitoring location" maxlength="300">
+                    </label>
+                    <div class="btn-row">
+                      <button id="locSaveBtn" type="button" class="btn btn-gold btn-sm">Save Location</button>
+                      <button id="locCancelEditBtn" type="button" class="btn btn-ghost btn-sm" hidden>Cancel Edit</button>
+                    </div>
+                  </div>
+
+                  <div class="btn-row" style="margin-top:12px">
+                    <input id="locSearchInput" type="search" placeholder="Search saved locations..." aria-label="Search saved locations" style="flex:1;min-width:140px">
+                    <select id="locSortSelect" aria-label="Sort saved locations" style="width:auto">
+                      <option value="recent">Recently Saved</option>
+                      <option value="alpha">Alphabetical (A–Z)</option>
+                    </select>
+                  </div>
+
+                  <div id="savedLocList" class="saved-loc-list">
+                    <div class="empty-state">No saved locations yet. Capture live GPS or enter coordinates above.</div>
+                  </div>
                 </div>
               </article>
             </div>
@@ -426,35 +541,120 @@
             </div>
           </div>
 
-          <!-- Obstacle & Safety Monitoring (Phase 9) -->
+          <!-- Obstacle Awareness System (Feature 1 Upgrade) -->
           <div class="grid-2">
             <article class="panel">
               <div class="panel-head">
                 <div>
-                  <h2>HC-SR04 Obstacle &amp; Safety Monitor</h2>
-                  <p class="panel-sub">Firmware protection threshold: 25 cm</p>
+                  <h2>Obstacle Awareness System (Top View &amp; Live HC-SR04)</h2>
+                  <p class="panel-sub">Front (GPIO 26/34) &amp; Rear (GPIO 27/35) · Firmware stop threshold: 25 cm</p>
                 </div>
                 <label class="check-inline"><input type="checkbox" id="audioAlertToggle" checked> Audio alert</label>
               </div>
-              <div class="obstacle-grid">
-                <div class="obstacle-card" id="obsFrontCard">
-                  <span class="muted-label">Front HC-SR04 (26 / 34)</span>
-                  <strong id="obsFrontDist">NO ECHO / UNAVAILABLE</strong>
-                  <span class="state-pill" id="obsFrontState">UNAVAILABLE</span>
+
+              <div class="obs-topview-grid">
+                <div class="obs-diagram-box">
+                  <svg id="obsTopViewSvg" viewBox="0 0 220 260" width="210" height="240" role="img" aria-label="Top view of robot with front and rear ultrasonic sensors">
+                    <!-- Front sensor cone -->
+                    <path id="obsFrontCone" d="M 110 72 L 56 18 Q 110 4 164 18 Z" fill="rgba(148,163,184,0.22)" stroke="#64748b" stroke-width="1.5"/>
+                    <text x="110" y="34" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">FRONT HC-SR04</text>
+                    <text id="obsSvgFrontTxt" x="110" y="48" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700">-- cm</text>
+
+                    <!-- Robot chassis (top view) -->
+                    <rect x="64" y="72" width="92" height="116" rx="12" fill="#101829" stroke="#d4af37" stroke-width="2"/>
+                    <text x="110" y="126" text-anchor="middle" fill="#f0cf6e" font-size="11" font-weight="800" letter-spacing="2">IGRIS</text>
+                    <text id="obsSvgDirTxt" x="110" y="143" text-anchor="middle" fill="#22d3ee" font-size="9.5" font-weight="700">DIR: UNAVAILABLE</text>
+
+                    <!-- 4 Geared DC Wheels -->
+                    <rect x="46" y="82" width="16" height="32" rx="4" fill="#1e293b" stroke="#94a3b8"/>
+                    <rect x="158" y="82" width="16" height="32" rx="4" fill="#1e293b" stroke="#94a3b8"/>
+                    <rect x="46" y="146" width="16" height="32" rx="4" fill="#1e293b" stroke="#94a3b8"/>
+                    <rect x="158" y="146" width="16" height="32" rx="4" fill="#1e293b" stroke="#94a3b8"/>
+
+                    <!-- Front & Rear Sensor Modules -->
+                    <rect x="88" y="66" width="44" height="8" rx="3" fill="#22d3ee"/>
+                    <rect x="88" y="186" width="44" height="8" rx="3" fill="#22d3ee"/>
+
+                    <!-- Rear sensor cone -->
+                    <path id="obsRearCone" d="M 110 188 L 56 242 Q 110 256 164 242 Z" fill="rgba(148,163,184,0.22)" stroke="#64748b" stroke-width="1.5"/>
+                    <text x="110" y="219" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">REAR HC-SR04</text>
+                    <text id="obsSvgRearTxt" x="110" y="233" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700">-- cm</text>
+                  </svg>
                 </div>
-                <div class="obstacle-card" id="obsRearCard">
-                  <span class="muted-label">Rear HC-SR04 (27 / 35)</span>
-                  <strong id="obsRearDist">NO ECHO / UNAVAILABLE</strong>
-                  <span class="state-pill" id="obsRearState">UNAVAILABLE</span>
+
+                <div class="stack-col" style="gap:10px">
+                  <div class="obstacle-card" id="obsFrontCard">
+                    <span class="muted-label">Front HC-SR04 (26 / 34)</span>
+                    <strong id="obsFrontDist">SENSOR UNAVAILABLE</strong>
+                    <span class="state-pill" id="obsFrontState">SENSOR UNAVAILABLE</span>
+                  </div>
+                  <div class="obstacle-card" id="obsRearCard">
+                    <span class="muted-label">Rear HC-SR04 (27 / 35)</span>
+                    <strong id="obsRearDist">SENSOR UNAVAILABLE</strong>
+                    <span class="state-pill" id="obsRearState">SENSOR UNAVAILABLE</span>
+                  </div>
+                  <div class="obstacle-card">
+                    <span class="muted-label">Detected Obstacle Direction</span>
+                    <strong id="obsDirectionTxt">SENSOR UNAVAILABLE</strong>
+                  </div>
                 </div>
               </div>
             </article>
 
             <article class="panel">
-              <div class="panel-head"><h2>Obstacle &amp; Safety Event Log</h2></div>
-              <div id="safetyEventLog" class="event-feed empty-state">No obstacle events logged yet.</div>
+              <div class="panel-head">
+                <div>
+                  <h2>ESP32 Obstacle Response &amp; Recovery State</h2>
+                  <p class="panel-sub">Actual firmware state from ESP32 telemetry (never simulated when unavailable)</p>
+                </div>
+                <span class="state-pill" id="obsResponseStatePill">SENSOR UNAVAILABLE</span>
+              </div>
+
+              <div class="obs-state-grid" id="obsStateSteps">
+                <span class="obs-step-chip" data-obs-state="CLEAR">1. CLEAR</span>
+                <span class="obs-step-chip" data-obs-state="OBSTACLE DETECTED">2. OBSTACLE DETECTED</span>
+                <span class="obs-step-chip" data-obs-state="STOPPING">3. STOPPING</span>
+                <span class="obs-step-chip" data-obs-state="CHECKING REAR">4. CHECKING REAR</span>
+                <span class="obs-step-chip" data-obs-state="REVERSING">5. REVERSING</span>
+                <span class="obs-step-chip" data-obs-state="TURNING">6. TURNING</span>
+                <span class="obs-step-chip" data-obs-state="RECHECKING">7. RECHECKING</span>
+                <span class="obs-step-chip" data-obs-state="RESUMING">8. RESUMING</span>
+                <span class="obs-step-chip" data-obs-state="RECOVERY FAILED">9. RECOVERY FAILED</span>
+                <span class="obs-step-chip" data-obs-state="OPERATOR REQUIRED">10. OPERATOR REQUIRED</span>
+              </div>
+
+              <dl class="kv-list" style="margin-top:12px">
+                <div><dt>Recovery Action</dt><dd id="obsRecoveryActionTxt">—</dd></div>
+                <div><dt>Recovery Result</dt><dd id="obsRecoveryResultTxt">—</dd></div>
+              </dl>
+
+              <p class="honest-note">
+                Displays actual front/rear HC-SR04 telemetry and ESP32 avoidance states. Missing, invalid (-1), or stale readings report SENSOR UNAVAILABLE (never CLEAR). Does not claim 360-degree sensing or AI vision.
+              </p>
             </article>
           </div>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Obstacle Event History</h2>
+                <p class="panel-sub">Recorded obstacle detections, recovery actions, results, and operator acknowledgements</p>
+              </div>
+              <div class="panel-actions">
+                <button id="obsAckAllBtn" type="button" class="btn btn-ghost btn-xs">Acknowledge All</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Event ID</th><th>Date &amp; Time</th><th>Front</th><th>Rear</th><th>Detected Status</th><th>Recovery Action</th><th>Recovery Result</th><th>Ack</th>
+                  </tr>
+                </thead>
+                <tbody id="obsHistBody"></tbody>
+              </table>
+            </div>
+          </article>
         </section>
 
         <!-- 5. CAMERA MONITORING -->

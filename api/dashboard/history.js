@@ -1,8 +1,35 @@
-import { sendJson, methodNotAllowed } from '../_lib/http.js';
+import { sendJson, methodNotAllowed, readJsonBody } from '../_lib/http.js';
 import { authenticateUser } from '../_lib/auth.js';
 import { getCloudEnv, supabaseRest } from '../_lib/supabase.js';
+import { acknowledgeObstacleEvent } from '../_lib/store.js';
 
 export default async function handler(req, res) {
+  const reqUrl = new URL(req.url, 'http://localhost');
+  const resource = reqUrl.searchParams.get('resource');
+
+  if (resource === 'obstacle_ack') {
+    if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
+    const auth = await authenticateUser(req, { requireOperator: true });
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { ok: false, cloudConfigured: auth.cloudConfigured, error: auth.error });
+    }
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+    }
+    const env = getCloudEnv();
+    const deviceId = String(body.device_id || env.deviceId || 'igris-esp32-01').trim();
+    const eventId = Number(body.event_id);
+    if (!Number.isFinite(eventId) || eventId <= 0) {
+      return sendJson(res, 400, { ok: false, error: 'Valid numeric event_id is required' });
+    }
+    const ack = await acknowledgeObstacleEvent(deviceId, auth.user, eventId);
+    if (!ack.found) return sendJson(res, 404, { ok: false, error: 'Obstacle event not found' });
+    return sendJson(res, 200, { ok: true, event_id: eventId, metadata: ack.metadata });
+  }
+
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
 
   const auth = await authenticateUser(req);
@@ -15,7 +42,6 @@ export default async function handler(req, res) {
   }
 
   const env = getCloudEnv();
-  const reqUrl = new URL(req.url, 'http://localhost');
   const deviceId = (reqUrl.searchParams.get('device_id') || env.deviceId || 'igris-esp32-01').trim();
   const limit = Math.max(1, Math.min(500, Number(reqUrl.searchParams.get('limit')) || 120));
   const hours = Math.max(1, Math.min(168, Number(reqUrl.searchParams.get('hours')) || 24));

@@ -44,6 +44,13 @@ export default async function handler(req, res) {
     // Non-fatal
   }
 
+  const {
+    obstacle_state: obstacleState,
+    recovery_action: recoveryAction,
+    recovery_result: recoveryResult,
+    ...dbFields
+  } = n;
+
   await supabaseRest('telemetry_latest', {
     method: 'POST',
     query: 'on_conflict=device_id',
@@ -51,7 +58,7 @@ export default async function handler(req, res) {
     body: [{
       device_id: auth.deviceId,
       received_at: nowIso,
-      ...n
+      ...dbFields
     }]
   });
 
@@ -98,24 +105,45 @@ export default async function handler(req, res) {
   });
 
   const events = [];
-  if (n.obstacle_front && !prev?.obstacle_front) {
+  const dirLabel = n.obstacle_front && n.obstacle_rear ? 'FRONT & REAR'
+    : n.obstacle_front ? 'FRONT'
+      : n.obstacle_rear ? 'REAR'
+        : 'NONE';
+  if ((n.obstacle_front && !prev?.obstacle_front) || (n.obstacle_rear && !prev?.obstacle_rear)) {
     events.push({
       device_id: auth.deviceId,
       severity: 'danger',
       category: 'obstacle',
-      title: 'Front obstacle detected',
-      message: `Front HC-SR04 reported ${n.front_cm} cm (threshold < 25 cm).`,
-      metadata: { sensor: 'front', distance_cm: n.front_cm }
+      title: `Obstacle detected (${dirLabel})`,
+      message: `Front: ${n.front_cm >= 0 ? `${n.front_cm} cm` : 'NO ECHO'} · Rear: ${n.rear_cm >= 0 ? `${n.rear_cm} cm` : 'NO ECHO'}`,
+      metadata: {
+        sensor: n.obstacle_front && n.obstacle_rear ? 'both' : n.obstacle_front ? 'front' : 'rear',
+        detected_direction: dirLabel,
+        front_cm: n.front_cm,
+        rear_cm: n.rear_cm,
+        obstacle_state: obstacleState || 'OBSTACLE DETECTED',
+        recovery_action: recoveryAction || 'STOPPING',
+        recovery_result: recoveryResult || 'pending',
+        acknowledged: false
+      }
     });
   }
-  if (n.obstacle_rear && !prev?.obstacle_rear) {
+  if (obstacleState && (obstacleState === 'RECOVERY FAILED' || obstacleState === 'OPERATOR REQUIRED') && prev?.nav_state !== n.nav_state) {
     events.push({
       device_id: auth.deviceId,
-      severity: 'danger',
+      severity: 'critical',
       category: 'obstacle',
-      title: 'Rear obstacle detected',
-      message: `Rear HC-SR04 reported ${n.rear_cm} cm (threshold < 25 cm).`,
-      metadata: { sensor: 'rear', distance_cm: n.rear_cm }
+      title: obstacleState,
+      message: `Automatic obstacle recovery stopped navigation (${dirLabel}). Operator intervention required.`,
+      metadata: {
+        detected_direction: dirLabel,
+        front_cm: n.front_cm,
+        rear_cm: n.rear_cm,
+        obstacle_state: obstacleState,
+        recovery_action: recoveryAction || 'HALTED',
+        recovery_result: recoveryResult || 'failed',
+        acknowledged: false
+      }
     });
   }
   if (prev && prev.nav_state !== n.nav_state) {

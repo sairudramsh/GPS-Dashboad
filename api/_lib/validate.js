@@ -1,8 +1,15 @@
 const VALID_MOTIONS = new Set(['F', 'B', 'L', 'R', 'S']);
 const VALID_NAV_STATES = new Set([
-  'idle', 'waiting_gps', 'driving', 'turning', 'avoiding_back', 'avoiding_turn', 'done'
+  'idle', 'waiting_gps', 'driving', 'turning', 'paused',
+  'stopping', 'checking_rear', 'avoiding_back', 'avoiding_turn',
+  'rechecking', 'resuming', 'recovery_failed', 'operator_required', 'done'
 ]);
-const VALID_COMMAND_TYPES = new Set(['move', 'stop', 'goto', 'route', 'cancel']);
+const VALID_OBSTACLE_STATES = new Set([
+  'CLEAR', 'OBSTACLE DETECTED', 'STOPPING', 'CHECKING REAR', 'REVERSING',
+  'TURNING', 'RECHECKING', 'RESUMING', 'RECOVERY FAILED', 'OPERATOR REQUIRED',
+  'SENSOR UNAVAILABLE'
+]);
+const VALID_COMMAND_TYPES = new Set(['move', 'stop', 'goto', 'route', 'cancel', 'start', 'pause', 'resume']);
 const VALID_ACK_STATUS = new Set(['accepted', 'rejected', 'completed', 'expired']);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -63,6 +70,10 @@ export function validateTelemetryPayload(body) {
 
   const nav = body.nav && typeof body.nav === 'object' ? body.nav : {};
   const navState = VALID_NAV_STATES.has(nav.state) ? nav.state : 'idle';
+  const rawObsState = typeof robot.obstacle_state === 'string'
+    ? robot.obstacle_state.trim().toUpperCase().replace(/_/g, ' ')
+    : '';
+  const obstacleState = VALID_OBSTACLE_STATES.has(rawObsState) ? rawObsState : null;
 
   return {
     ok: true,
@@ -87,6 +98,9 @@ export function validateTelemetryPayload(body) {
       obstacle_rear: Boolean(robot.obstacle_rear),
       uptime_s: isFiniteNum(robot.uptime_s) ? Math.max(0, Math.round(robot.uptime_s)) : null,
       wifi_rssi: isFiniteNum(robot.wifi_rssi) ? Math.round(robot.wifi_rssi) : null,
+      obstacle_state: obstacleState,
+      recovery_action: typeof robot.recovery_action === 'string' ? robot.recovery_action.slice(0, 120) : null,
+      recovery_result: typeof robot.recovery_result === 'string' ? robot.recovery_result.slice(0, 120) : null,
       nav_state: navState,
       nav_active: Boolean(nav.active),
       raw_json: body
@@ -101,7 +115,7 @@ export function validateCommandRequest(body) {
 
   const commandType = String(body.command_type || body.type || '').toLowerCase().trim();
   if (!VALID_COMMAND_TYPES.has(commandType)) {
-    return { ok: false, error: 'Invalid command_type. Must be one of: move, stop, goto, route, cancel' };
+    return { ok: false, error: 'Invalid command_type. Must be one of: move, stop, goto, route, cancel, start, pause, resume' };
   }
 
   const rawPayload = body.payload && typeof body.payload === 'object' ? body.payload : body;
@@ -142,6 +156,16 @@ export function validateCommandRequest(body) {
     };
   }
 
+  if (commandType === 'pause' || commandType === 'resume' || commandType === 'start') {
+    return {
+      ok: true,
+      commandType,
+      payload: {},
+      priority: commandType === 'pause' ? 70 : 30,
+      expiresAt: new Date(now + 45000).toISOString()
+    };
+  }
+
   if (commandType === 'goto') {
     const lat = Number(rawPayload.lat);
     const lng = Number(rawPayload.lng);
@@ -176,13 +200,17 @@ export function validateCommandRequest(body) {
       }
       cleanPts.push({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
     }
+    const routePayload = {
+      pts: cleanPts,
+      home: Boolean(rawPayload.home)
+    };
+    if (rawPayload.auto_start === false) {
+      routePayload.auto_start = false;
+    }
     return {
       ok: true,
       commandType: 'route',
-      payload: {
-        pts: cleanPts,
-        home: Boolean(rawPayload.home)
-      },
+      payload: routePayload,
       priority: 20,
       expiresAt: new Date(now + 60000).toISOString()
     };
@@ -215,4 +243,90 @@ export function validateCommandAck(body) {
     robotMotion,
     navState
   };
+}
+
+export function validateSavedLocation(body, { partial = false } = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'Location payload must be a JSON object' };
+  }
+  const patch = {};
+  if (!partial || body.name !== undefined) {
+    const name = String(body.name || '').trim();
+    if (name.length < 1 || name.length > 80) {
+      return { ok: false, error: 'Location name is required (1–80 characters)' };
+    }
+    patch.name = name;
+  }
+  if (!partial || body.lat !== undefined || body.lng !== undefined) {
+    const lat = Number(body.lat);
+    const lng = Number(body.lng);
+    if (!isValidLatLng(lat, lng)) {
+      return { ok: false, error: 'Valid non-zero latitude (-90..90) and longitude (-180..180) are required' };
+    }
+    patch.lat = Number(lat.toFixed(6));
+    patch.lng = Number(lng.toFixed(6));
+  }
+  if (body.description !== undefined) {
+    patch.description = String(body.description || '').trim().slice(0, 300);
+  }
+  if (body.env_snapshot !== undefined) {
+    patch.env_snapshot = body.env_snapshot && typeof body.env_snapshot === 'object' ? body.env_snapshot : null;
+  }
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, error: 'No valid location fields supplied' };
+  }
+  return { ok: true, data: patch };
+}
+
+export function validateSavedRoute(body, { partial = false } = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'Route payload must be a JSON object' };
+  }
+  const VALID_ROUTE_STATUS = new Set([
+    'route_saved', 'route_sent', 'route_accepted',
+    'navigation_active', 'waypoint_reached', 'route_completed', 'navigation_failed'
+  ]);
+  const patch = {};
+  if (!partial || body.name !== undefined) {
+    const name = String(body.name || '').trim();
+    if (name.length < 1 || name.length > 80) {
+      return { ok: false, error: 'Route name is required (1–80 characters)' };
+    }
+    patch.name = name;
+  }
+  if (!partial || body.waypoints !== undefined) {
+    const rawWps = Array.isArray(body.waypoints) ? body.waypoints : [];
+    if (rawWps.length < 1 || rawWps.length > 20) {
+      return { ok: false, error: 'Route must include between 1 and 20 waypoints' };
+    }
+    const waypoints = [];
+    for (let i = 0; i < rawWps.length; i++) {
+      const w = rawWps[i];
+      const lat = Number(w?.lat);
+      const lng = Number(w?.lng);
+      if (!isValidLatLng(lat, lng)) {
+        return { ok: false, error: `Invalid coordinate at waypoint ${i + 1}` };
+      }
+      waypoints.push({
+        order: i + 1,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        label: String(w?.label || `Waypoint ${i + 1}`).trim().slice(0, 80),
+        location_id: w?.location_id ? String(w.location_id).slice(0, 64) : null
+      });
+    }
+    patch.waypoints = waypoints;
+  }
+  if (body.return_home !== undefined) patch.return_home = Boolean(body.return_home);
+  if (body.route_status !== undefined) {
+    const st = String(body.route_status || '').trim();
+    if (!VALID_ROUTE_STATUS.has(st)) {
+      return { ok: false, error: 'Invalid route_status' };
+    }
+    patch.route_status = st;
+  }
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, error: 'No valid route fields supplied' };
+  }
+  return { ok: true, data: patch };
 }

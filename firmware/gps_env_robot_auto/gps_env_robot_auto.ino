@@ -14,12 +14,15 @@
     (e.g. ISRG Root X1 or GTS Root R1/R4). Never use setInsecure() in production.
 
   Local HTTP Endpoints (Port 80, all GET, return JSON):
-    /data                               all readings + robot + navigation status
-    /goto?lat=..&lng=..[&home=1]        drive automatically to one location
-    /route?pts=lat,lng;lat,lng[&home=1] visit up to 20 locations in order
-    /cancel                             stop the mission
-    /move?dir=F|B|L|R|S                 manual drive (cancels any mission)
-    /stop                               stop everything
+    /data                                      all readings + robot + navigation status
+    /goto?lat=..&lng=..[&home=1]               drive automatically to one location
+    /route?pts=lat,lng;lat,lng[&home=1&stage=1] load up to 20 locations (stage=1 waits for /start)
+    /start                                     start staged route navigation
+    /pause                                     pause active route navigation (preserves progress)
+    /resume                                    resume paused route navigation
+    /cancel                                    stop the mission
+    /move?dir=F|B|L|R|S                        manual drive (cancels any mission)
+    /stop                                      stop everything
 
   Cloud HTTPS Endpoints (Outbound from ESP32 when CLOUD_ENABLED = true):
     POST /api/device/telemetry
@@ -119,9 +122,31 @@ char     motion = 'S';
 uint32_t lastCommandMs = 0;
 uint32_t driveStartMs = 0;
 
-// ---------- Navigation state ----------
-enum NavState { NAV_IDLE, NAV_WAIT_GPS, NAV_DRIVE, NAV_TURN, NAV_AVOID_BACK, NAV_AVOID_TURN, NAV_DONE };
+// ---------- Navigation & Obstacle State ----------
+enum NavState {
+  NAV_IDLE,
+  NAV_WAIT_GPS,
+  NAV_DRIVE,
+  NAV_TURN,
+  NAV_PAUSED,
+  NAV_AVOID_STOP,
+  NAV_AVOID_CHECK_REAR,
+  NAV_AVOID_BACK,
+  NAV_AVOID_TURN,
+  NAV_AVOID_RECHECK,
+  NAV_AVOID_RESUME,
+  NAV_RECOVERY_FAILED,
+  NAV_OPERATOR_REQUIRED,
+  NAV_DONE
+};
 NavState navState = NAV_IDLE;
+NavState navBeforePause = NAV_DRIVE;
+bool routeStaged = false;
+bool routeHomePending = false;
+int avoidAttempts = 0;
+uint32_t resumeBannerUntil = 0;
+String recoveryAction = "None";
+String recoveryResult = "None";
 
 struct WP { double lat, lng; };
 const int MAX_WP = 22;                    // 20 user points + home + spare
@@ -146,19 +171,28 @@ int      lastCloudHttpCode = 0;
 
 const char* navName(NavState s) {
   switch (s) {
-    case NAV_IDLE:       return "idle";
-    case NAV_WAIT_GPS:   return "waiting_gps";
-    case NAV_DRIVE:      return "driving";
-    case NAV_TURN:       return "turning";
-    case NAV_AVOID_BACK: return "avoiding_back";
-    case NAV_AVOID_TURN: return "avoiding_turn";
-    case NAV_DONE:       return "done";
+    case NAV_IDLE:              return "idle";
+    case NAV_WAIT_GPS:          return "waiting_gps";
+    case NAV_DRIVE:             return "driving";
+    case NAV_TURN:              return "turning";
+    case NAV_PAUSED:            return "paused";
+    case NAV_AVOID_STOP:        return "stopping";
+    case NAV_AVOID_CHECK_REAR:  return "checking_rear";
+    case NAV_AVOID_BACK:        return "avoiding_back";
+    case NAV_AVOID_TURN:        return "avoiding_turn";
+    case NAV_AVOID_RECHECK:     return "rechecking";
+    case NAV_AVOID_RESUME:      return "resuming";
+    case NAV_RECOVERY_FAILED:   return "recovery_failed";
+    case NAV_OPERATOR_REQUIRED: return "operator_required";
+    case NAV_DONE:              return "done";
   }
   return "?";
 }
 
 bool navActive() {
-  return navState != NAV_IDLE && navState != NAV_DONE;
+  return navState != NAV_IDLE && navState != NAV_DONE &&
+         navState != NAV_PAUSED && navState != NAV_RECOVERY_FAILED &&
+         navState != NAV_OPERATOR_REQUIRED;
 }
 
 // ---------- Motors ----------
@@ -237,6 +271,28 @@ void updateSensors() {
 bool frontBlocked() { return frontCm > 0 && frontCm < OBSTACLE_CM; }
 bool rearBlocked()  { return rearCm  > 0 && rearCm  < OBSTACLE_CM; }
 
+const char* obstacleStateLabel() {
+  if (frontCm < 0 && rearCm < 0) return "SENSOR UNAVAILABLE";
+  switch (navState) {
+    case NAV_AVOID_STOP:        return "STOPPING";
+    case NAV_AVOID_CHECK_REAR:  return "CHECKING REAR";
+    case NAV_AVOID_BACK:        return "REVERSING";
+    case NAV_AVOID_TURN:        return "TURNING";
+    case NAV_AVOID_RECHECK:     return "RECHECKING";
+    case NAV_AVOID_RESUME:      return "RESUMING";
+    case NAV_RECOVERY_FAILED:   return "RECOVERY FAILED";
+    case NAV_OPERATOR_REQUIRED: return "OPERATOR REQUIRED";
+    default: break;
+  }
+  if (millis() < resumeBannerUntil && !frontBlocked() && !rearBlocked()) {
+    return "RESUMING";
+  }
+  if (frontBlocked() || rearBlocked()) {
+    return "OBSTACLE DETECTED";
+  }
+  return "CLEAR";
+}
+
 // ---------- Navigation ----------
 float angleDiff(float target, float current) {
   return fmod(target - current + 540.0f, 360.0f) - 180.0f;
@@ -259,6 +315,13 @@ void startTurn(float errDeg, float newHeading) {
 }
 
 void navUpdate() {
+  if (navState == NAV_RECOVERY_FAILED && millis() >= navDeadline) {
+    setMotion('S');
+    navState = NAV_OPERATOR_REQUIRED;
+    recoveryAction = "Motors halted";
+    recoveryResult = "Operator intervention required";
+    return;
+  }
   if (!navActive()) return;
   uint32_t now = millis();
 
@@ -280,18 +343,73 @@ void navUpdate() {
     navState = NAV_DRIVE;
     return;
   }
+
+  if (navState == NAV_AVOID_STOP) {
+    if (now < navDeadline) return;
+    navDeadline = now + 200;
+    recoveryAction = "Checking rear ultrasonic clearance";
+    navState = NAV_AVOID_CHECK_REAR;
+    return;
+  }
+
+  if (navState == NAV_AVOID_CHECK_REAR) {
+    if (now < navDeadline) return;
+    if (!rearBlocked() && rearCm >= OBSTACLE_CM) {
+      setMotion('B');
+      navDeadline = now + AVOID_BACK_MS;
+      recoveryAction = "Reversing briefly to clear front obstacle";
+      navState = NAV_AVOID_BACK;
+    } else {
+      setMotion('R');
+      navDeadline = now + AVOID_TURN_MS;
+      recoveryAction = "Rear blocked; attempting controlled turn";
+      navState = NAV_AVOID_TURN;
+    }
+    return;
+  }
+
   if (navState == NAV_AVOID_BACK) {
     if (now < navDeadline && !rearBlocked()) return;
     setMotion('R');
     navDeadline = now + AVOID_TURN_MS;
+    recoveryAction = "Controlled right turn around obstacle";
     navState = NAV_AVOID_TURN;
     return;
   }
+
   if (navState == NAV_AVOID_TURN) {
     if (now < navDeadline) return;
     setMotion('S');
     heading = fmod(heading + 90.0f, 360.0f);
-    navState = NAV_DRIVE;
+    navDeadline = now + 250;
+    recoveryAction = "Rechecking front ultrasonic path";
+    navState = NAV_AVOID_RECHECK;
+    return;
+  }
+
+  if (navState == NAV_AVOID_RECHECK) {
+    if (now < navDeadline) return;
+    if (!frontBlocked() && frontCm >= 0) {
+      avoidAttempts = 0;
+      resumeBannerUntil = now + 2500;
+      recoveryAction = "Path clear after avoidance";
+      recoveryResult = "Resumed route navigation";
+      navState = NAV_DRIVE;
+    } else {
+      avoidAttempts++;
+      if (avoidAttempts >= 3) {
+        setMotion('S');
+        navDeadline = now + 1500;
+        recoveryAction = "3 avoidance attempts exhausted";
+        recoveryResult = "Recovery failed";
+        navState = NAV_RECOVERY_FAILED;
+      } else {
+        setMotion('S');
+        navDeadline = now + 200;
+        recoveryAction = "Front still blocked; retrying avoidance";
+        navState = NAV_AVOID_STOP;
+      }
+    }
     return;
   }
 
@@ -310,15 +428,10 @@ void navUpdate() {
 
   if (frontBlocked()) {
     setMotion('S');
-    if (!rearBlocked()) {
-      setMotion('B');
-      navDeadline = now + AVOID_BACK_MS;
-      navState = NAV_AVOID_BACK;
-    } else {
-      setMotion('R');
-      navDeadline = now + AVOID_TURN_MS;
-      navState = NAV_AVOID_TURN;
-    }
+    navDeadline = now + 180;
+    recoveryAction = "Stopping motors for front obstacle";
+    recoveryResult = "Pending recovery";
+    navState = NAV_AVOID_STOP;
     return;
   }
 
@@ -353,8 +466,34 @@ bool startMission(bool returnHome) {
     wps[wpCount++] = { startLat, startLng };
   }
   wpIdx = 0; wpReached = 0; missionDone = false;
+  routeStaged = false;
+  routeHomePending = false;
+  avoidAttempts = 0;
+  recoveryAction = "None";
+  recoveryResult = "None";
   headingKnown = false;
   setMotion('S');
+  navState = NAV_DRIVE;
+  return true;
+}
+
+bool startStagedMission() {
+  if (wpCount <= 0) return false;
+  return startMission(routeHomePending);
+}
+
+bool pauseMission() {
+  if (!navActive()) return false;
+  setMotion('S');
+  navBeforePause = navState;
+  navState = NAV_PAUSED;
+  return true;
+}
+
+bool resumeMission() {
+  if (navState != NAV_PAUSED || wpIdx >= wpCount) return false;
+  if (!gpsFresh()) return false;
+  headingKnown = false;
   navState = NAV_DRIVE;
   return true;
 }
@@ -408,10 +547,13 @@ String buildJson() {
   j += "},";
 
   j += "\"robot\":{";
-  j += "\"motion\":\""        + String(motion) + "\",";
-  j += "\"obstacle_front\":"  + String(frontBlocked() ? "true" : "false") + ",";
-  j += "\"obstacle_rear\":"   + String(rearBlocked() ? "true" : "false") + ",";
-  j += "\"uptime_s\":"        + String(millis() / 1000) + ",";
+  j += "\"motion\":\""          + String(motion) + "\",";
+  j += "\"obstacle_front\":"    + String(frontBlocked() ? "true" : "false") + ",";
+  j += "\"obstacle_rear\":"     + String(rearBlocked() ? "true" : "false") + ",";
+  j += "\"obstacle_state\":\""  + String(obstacleStateLabel()) + "\",";
+  j += "\"recovery_action\":\"" + recoveryAction + "\",";
+  j += "\"recovery_result\":\"" + recoveryResult + "\",";
+  j += "\"uptime_s\":"          + String(millis() / 1000) + ",";
   j += "\"wifi_rssi\":"       + String(WiFi.RSSI()) + ",";
   j += "\"cloud_enabled\":"   + String(CLOUD_ENABLED ? "true" : "false") + ",";
   j += "\"cloud_connected\":" + String(cloudConnected ? "true" : "false") + ",";
@@ -477,14 +619,48 @@ void handleRoute() {
     sendJson(400, "{\"ok\":false,\"error\":\"pts must be lat,lng;lat,lng (max 20)\"}");
     return;
   }
-  if (!startMission(server.arg("home") == "1")) {
+  bool home = server.arg("home") == "1";
+  if (server.arg("stage") == "1") {
+    stopMission(NAV_IDLE);
+    routeStaged = true;
+    routeHomePending = home;
+    wpIdx = 0; wpReached = 0; missionDone = false;
+    sendJson(200, "{\"ok\":true,\"staged\":true,\"waypoints\":" + String(wpCount) + "}");
+    return;
+  }
+  if (!startMission(home)) {
     sendJson(409, "{\"ok\":false,\"error\":\"no GPS fix yet\"}");
     return;
   }
   sendJson(200, "{\"ok\":true,\"waypoints\":" + String(wpCount) + "}");
 }
 
+void handleStart() {
+  if (!startStagedMission()) {
+    sendJson(409, "{\"ok\":false,\"error\":\"no staged route or no GPS fix\"}");
+    return;
+  }
+  sendJson(200, "{\"ok\":true,\"state\":\"driving\",\"waypoints\":" + String(wpCount) + "}");
+}
+
+void handlePause() {
+  if (!pauseMission()) {
+    sendJson(409, "{\"ok\":false,\"error\":\"no active navigation to pause\"}");
+    return;
+  }
+  sendJson(200, "{\"ok\":true,\"state\":\"paused\"}");
+}
+
+void handleResume() {
+  if (!resumeMission()) {
+    sendJson(409, "{\"ok\":false,\"error\":\"not paused or no GPS fix\"}");
+    return;
+  }
+  sendJson(200, "{\"ok\":true,\"state\":\"driving\"}");
+}
+
 void handleCancel() {
+  routeStaged = false;
   stopMission(NAV_IDLE);
   sendJson(200, "{\"ok\":true,\"state\":\"idle\"}");
 }
@@ -566,8 +742,36 @@ void executeCloudCommand(const String &jsonBody) {
   }
 
   if (type == "cancel") {
+    routeStaged = false;
     stopMission(NAV_IDLE);
     sendCloudAck(cmdId, "completed", "Navigation mission cancelled");
+    return;
+  }
+
+  if (type == "start") {
+    if (!startStagedMission()) {
+      sendCloudAck(cmdId, "rejected", "No staged route or no GPS fix");
+      return;
+    }
+    sendCloudAck(cmdId, "accepted", "Staged route started");
+    return;
+  }
+
+  if (type == "pause") {
+    if (!pauseMission()) {
+      sendCloudAck(cmdId, "rejected", "No active navigation to pause");
+      return;
+    }
+    sendCloudAck(cmdId, "completed", "Navigation paused");
+    return;
+  }
+
+  if (type == "resume") {
+    if (!resumeMission()) {
+      sendCloudAck(cmdId, "rejected", "Navigation not paused or no GPS fix");
+      return;
+    }
+    sendCloudAck(cmdId, "accepted", "Navigation resumed");
     return;
   }
 
@@ -635,6 +839,15 @@ void executeCloudCommand(const String &jsonBody) {
       wps[wpCount++] = { la, lo };
     }
     bool home = payload["home"] | false;
+    bool autoStart = payload["auto_start"].is<bool>() ? payload["auto_start"].as<bool>() : true;
+    if (!autoStart) {
+      stopMission(NAV_IDLE);
+      routeStaged = true;
+      routeHomePending = home;
+      wpIdx = 0; wpReached = 0; missionDone = false;
+      sendCloudAck(cmdId, "accepted", "Route staged awaiting Start command");
+      return;
+    }
     if (!startMission(home)) {
       sendCloudAck(cmdId, "rejected", "No GPS fix yet");
       return;
@@ -766,6 +979,9 @@ void setup() {
   server.on("/data",   HTTP_GET, handleData);
   server.on("/goto",   HTTP_GET, handleGoto);
   server.on("/route",  HTTP_GET, handleRoute);
+  server.on("/start",  HTTP_GET, handleStart);
+  server.on("/pause",  HTTP_GET, handlePause);
+  server.on("/resume", HTTP_GET, handleResume);
   server.on("/cancel", HTTP_GET, handleCancel);
   server.on("/move",   HTTP_GET, handleMove);
   server.on("/stop",   HTTP_GET, handleStop);

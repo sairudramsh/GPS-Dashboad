@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   validateTelemetryPayload,
   validateCommandRequest,
-  validateCommandAck
+  validateCommandAck,
+  validateSavedLocation,
+  validateSavedRoute
 } from '../api/_lib/validate.js';
 
 test('validateTelemetryPayload accepts firmware JSON with null DHT11 and -1 ultrasonic', () => {
@@ -18,7 +20,14 @@ test('validateTelemetryPayload accepts firmware JSON with null DHT11 and -1 ultr
     front_cm: -1,
     rear_cm: 65,
     gps: { valid: false, lat: 0, lng: 0, satellites: 2, speed_kmph: 0, altitude_m: 0 },
-    robot: { motion: 'S', obstacle_front: false, obstacle_rear: false, uptime_s: 42, wifi_rssi: -61 },
+    robot: {
+      motion: 'S',
+      obstacle_front: false,
+      obstacle_rear: false,
+      obstacle_state: 'CLEAR',
+      uptime_s: 42,
+      wifi_rssi: -61
+    },
     nav: { state: 'idle', active: false, mission_done: false, wp_total: 0, wp_index: 0, wp_reached: 0, heading: null }
   };
   const res = validateTelemetryPayload(sample);
@@ -26,6 +35,7 @@ test('validateTelemetryPayload accepts firmware JSON with null DHT11 and -1 ultr
   assert.equal(res.normalized.temperature, null);
   assert.equal(res.normalized.front_cm, -1);
   assert.equal(res.normalized.gps_valid, false);
+  assert.equal(res.normalized.obstacle_state, 'CLEAR');
 });
 
 test('validateCommandRequest enforces 20-waypoint route cap and valid coordinates', () => {
@@ -34,17 +44,24 @@ test('validateCommandRequest enforces 20-waypoint route cap and valid coordinate
   assert.equal(badRes.ok, false);
 
   const goodPts = [{ lat: 17.4412, lng: 78.391 }, { lat: 17.442, lng: 78.392 }];
-  const goodRes = validateCommandRequest({ command_type: 'route', payload: { pts: goodPts, home: true } });
+  const goodRes = validateCommandRequest({ command_type: 'route', payload: { pts: goodPts, home: true, auto_start: false } });
   assert.equal(goodRes.ok, true);
   assert.equal(goodRes.payload.pts.length, 2);
   assert.equal(goodRes.payload.home, true);
+  assert.equal(goodRes.payload.auto_start, false);
 });
 
-test('validateCommandRequest prioritizes stop over move', () => {
+test('validateCommandRequest prioritizes stop over move and accepts start/pause/resume', () => {
   const stop = validateCommandRequest({ command_type: 'stop', payload: { emergency: true } });
   const move = validateCommandRequest({ command_type: 'move', payload: { dir: 'F' } });
+  const pause = validateCommandRequest({ command_type: 'pause', payload: {} });
+  const resume = validateCommandRequest({ command_type: 'resume', payload: {} });
+  const start = validateCommandRequest({ command_type: 'start', payload: {} });
   assert.equal(stop.ok, true);
   assert.equal(move.ok, true);
+  assert.equal(pause.ok, true);
+  assert.equal(resume.ok, true);
+  assert.equal(start.ok, true);
   assert.ok(stop.priority > move.priority);
 });
 
@@ -61,7 +78,22 @@ test('validateCommandAck validates UUID and status', () => {
     command_id: '550e8400-e29b-41d4-a716-446655440000',
     status: 'completed',
     robot_motion: 'S',
-    nav_state: 'idle'
+    nav_state: 'paused'
   });
   assert.equal(good.ok, true);
+});
+
+test('validateSavedLocation and validateSavedRoute validate payloads cleanly', () => {
+  const badLoc = validateSavedLocation({ name: 'Zero', lat: 0, lng: 0 });
+  assert.equal(badLoc.ok, false);
+  const okLoc = validateSavedLocation({ name: 'Agricultural Field', lat: 17.4412, lng: 78.391, description: 'Soil plot' });
+  assert.equal(okLoc.ok, true);
+
+  const okRoute = validateSavedRoute({
+    name: 'Field Loop',
+    waypoints: [{ lat: 17.4412, lng: 78.391, label: 'Plot A' }],
+    return_home: true
+  });
+  assert.equal(okRoute.ok, true);
+  assert.equal(okRoute.data.waypoints[0].order, 1);
 });

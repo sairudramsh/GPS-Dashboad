@@ -1,6 +1,6 @@
-import { HARDWARE_SPEC } from './config.js';
-import { APP_STATE, addLocalEvent } from './state.js';
-import { dispatchRobotCommand } from './api.js';
+import { APP_STATE } from './state.js';
+import { initSavedLocations, refreshSavedLocations } from './locations.js';
+import { initRoutePlanner, addRouteWaypoint, updateRouteProgressUi, refreshSavedRoutes } from './routes.js';
 
 let map = null;
 let robotMarker = null;
@@ -8,10 +8,9 @@ let targetMarker = null;
 let trailLayer = null;
 let routeLayer = null;
 let wpLayer = null;
+let savedLocLayer = null;
 
-const waypoints = [];
 const trailCoords = [];
-let pickMode = false;
 let notifyFn = () => {};
 
 function makePin(color, label) {
@@ -23,60 +22,16 @@ function makePin(color, label) {
   });
 }
 
-function renderWaypoints() {
-  const list = document.getElementById('wpList');
-  const countEl = document.getElementById('wpCountLabel');
-  if (countEl) countEl.textContent = String(waypoints.length);
-
-  if (wpLayer) {
-    wpLayer.clearLayers();
-    waypoints.forEach((wp, idx) => {
-      L.marker([wp.lat, wp.lng], { icon: makePin('#d4af37', String(idx + 1)) }).addTo(wpLayer);
-    });
-  }
-  if (routeLayer) {
-    routeLayer.setLatLngs(waypoints.map((w) => [w.lat, w.lng]));
-  }
-
-  if (!list) return;
-  list.innerHTML = '';
-  if (waypoints.length === 0) {
-    const empty = document.createElement('li');
-    empty.className = 'muted-label';
-    empty.textContent = 'No waypoints added (click map or enter coordinates).';
-    list.appendChild(empty);
-    return;
-  }
-
-  waypoints.forEach((wp, idx) => {
-    const li = document.createElement('li');
-    const span = document.createElement('span');
-    span.className = 'mono';
-    span.textContent = `#${idx + 1}  ${wp.lat.toFixed(6)}, ${wp.lng.toFixed(6)}`;
-    const rm = document.createElement('button');
-    rm.type = 'button';
-    rm.className = 'btn btn-ghost btn-xs';
-    rm.textContent = 'Remove';
-    rm.onclick = () => {
-      waypoints.splice(idx, 1);
-      renderWaypoints();
-    };
-    li.append(span, rm);
-    list.appendChild(li);
+function selectGpsTab(tabName) {
+  document.querySelectorAll('[data-gps-tab]').forEach((b) => {
+    const active = b.dataset.gpsTab === tabName;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
   });
-}
-
-function addWaypoint(lat, lng) {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
-    notifyFn('Invalid coordinates', 'Enter valid non-zero latitude (-90..90) and longitude (-180..180).', 'warn');
-    return;
-  }
-  if (waypoints.length >= HARDWARE_SPEC.maxWaypoints) {
-    notifyFn('Waypoint limit reached', `Firmware supports a maximum of ${HARDWARE_SPEC.maxWaypoints} waypoints.`, 'warn');
-    return;
-  }
-  waypoints.push({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
-  renderWaypoints();
+  const planner = document.getElementById('gpsTabPlanner');
+  const locs = document.getElementById('gpsTabLocations');
+  if (planner) planner.hidden = tabName !== 'planner';
+  if (locs) locs.hidden = tabName !== 'locations';
 }
 
 export function initGpsMap(onNotify) {
@@ -93,32 +48,10 @@ export function initGpsMap(onNotify) {
   trailLayer = L.polyline([], { color: '#22d3ee', weight: 4, opacity: 0.85 }).addTo(map);
   routeLayer = L.polyline([], { color: '#d4af37', weight: 3, dashArray: '6 6' }).addTo(map);
   wpLayer = L.layerGroup().addTo(map);
+  savedLocLayer = L.layerGroup().addTo(map);
 
-  const pickBtn = document.getElementById('mapPickBtn');
-  const togglePick = (val) => {
-    pickMode = val;
-    if (pickBtn) {
-      pickBtn.textContent = pickMode ? 'Picking Enabled (Click Map)' : 'Click Map: Add Waypoint';
-      pickBtn.className = pickMode ? 'btn btn-gold btn-sm' : 'btn btn-ghost btn-sm';
-    }
-    host.style.cursor = pickMode ? 'crosshair' : '';
-  };
-
-  if (pickBtn) pickBtn.onclick = () => togglePick(!pickMode);
-  map.on('click', (e) => {
-    if (!pickMode) return;
-    addWaypoint(e.latlng.lat, e.latlng.lng);
-  });
-
-  document.getElementById('addCoordBtn')?.addEventListener('click', () => {
-    const lat = Number(document.getElementById('manualLat')?.value);
-    const lng = Number(document.getElementById('manualLng')?.value);
-    addWaypoint(lat, lng);
-  });
-
-  document.getElementById('clearWpsBtn')?.addEventListener('click', () => {
-    waypoints.length = 0;
-    renderWaypoints();
+  document.querySelectorAll('[data-gps-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => selectGpsTab(btn.dataset.gpsTab));
   });
 
   document.getElementById('mapCenterRobotBtn')?.addEventListener('click', () => {
@@ -130,51 +63,24 @@ export function initGpsMap(onNotify) {
     }
   });
 
-  document.getElementById('startGotoBtn')?.addEventListener('click', async () => {
-    if (waypoints.length === 0) {
-      notifyFn('Destination missing', 'Add at least 1 waypoint first.', 'warn');
-      return;
-    }
-    const home = Boolean(document.getElementById('mapReturnHome')?.checked);
-    const dest = waypoints[0];
-    try {
-      const res = await dispatchRobotCommand('goto', { lat: dest.lat, lng: dest.lng, home });
-      if (!res.ok) throw new Error(res.data?.error || `HTTP ${res.status}`);
-      addLocalEvent('info', 'navigation', 'Goto command sent', `Target ${dest.lat}, ${dest.lng} (home=${home ? 1 : 0})`);
-      notifyFn('Goto mission sent', `Target: ${dest.lat}, ${dest.lng}`, 'ok');
-    } catch (err) {
-      notifyFn('Goto failed', err.message, 'danger');
-    }
+  initRoutePlanner({
+    map,
+    lineLayer: routeLayer,
+    markerLayer: wpLayer,
+    onNotify: notifyFn
   });
 
-  document.getElementById('startRouteBtn')?.addEventListener('click', async () => {
-    if (waypoints.length === 0) {
-      notifyFn('Route empty', 'Add 1 to 20 waypoints before starting a route.', 'warn');
-      return;
-    }
-    const home = Boolean(document.getElementById('mapReturnHome')?.checked);
-    try {
-      const res = await dispatchRobotCommand('route', { pts: waypoints, home });
-      if (!res.ok) throw new Error(res.data?.error || `HTTP ${res.status}`);
-      addLocalEvent('info', 'navigation', 'Route mission sent', `${waypoints.length} waypoints (home=${home ? 1 : 0})`);
-      notifyFn('Route mission sent', `${waypoints.length} waypoints queued.`, 'ok');
-    } catch (err) {
-      notifyFn('Route failed', err.message, 'danger');
-    }
+  initSavedLocations({
+    map,
+    layerGroup: savedLocLayer,
+    onNotify: notifyFn,
+    onAddWaypoint: (lat, lng, label, locId) => addRouteWaypoint(lat, lng, label, locId),
+    onSelectPlannerTab: () => selectGpsTab('planner')
   });
+}
 
-  document.getElementById('cancelMissionBtn')?.addEventListener('click', async () => {
-    try {
-      const res = await dispatchRobotCommand('cancel', {});
-      if (!res.ok) throw new Error(res.data?.error || `HTTP ${res.status}`);
-      addLocalEvent('warn', 'navigation', 'Mission cancelled', 'Operator sent /cancel');
-      notifyFn('Mission cancelled', 'Navigation stopped.', 'warn');
-    } catch (err) {
-      notifyFn('Cancel failed', err.message, 'danger');
-    }
-  });
-
-  renderWaypoints();
+export function refreshSavedGpsData() {
+  return Promise.all([refreshSavedLocations(), refreshSavedRoutes()]);
 }
 
 export function invalidateGpsMap() {
@@ -191,7 +97,7 @@ export function getGpsStatusState(telemetry, online) {
   return { label: 'SEARCHING FOR SATELLITES', tone: 'warn' };
 }
 
-export function updateGpsView(telemetry, online) {
+export function updateGpsView(telemetry, online, commands = []) {
   const status = getGpsStatusState(telemetry, online);
   const badge = document.getElementById('gpsStateBadge');
   if (badge) {
@@ -224,6 +130,8 @@ export function updateGpsView(telemetry, online) {
   document.getElementById('gpsProgressTxt').textContent = online && nav
     ? `${nav.wp_reached ?? 0} reached / ${nav.wp_total ?? 0} total (idx ${nav.wp_index ?? 0})`
     : '0 reached / 0 total';
+
+  updateRouteProgressUi(telemetry, online, commands);
 
   if (!map) return;
 

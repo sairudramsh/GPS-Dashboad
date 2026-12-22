@@ -37,6 +37,17 @@ export const APP_STATE = {
   notifications: [],
   diagResults: {},
   diagHistory: [],
+  obstacleHistory: [],
+  savedLocations: [],
+  savedRoutes: [],
+  activeRoute: {
+    id: null,
+    name: '',
+    waypoints: [],
+    returnHome: false,
+    lifecycle: 'idle',
+    lastCommandId: null
+  },
   estop: {
     active: false,
     awaitingConfirm: false
@@ -80,10 +91,13 @@ export function resetSandboxState() {
     motion: 'F',
     navState: 'driving',
     navActive: true,
+    missionDone: false,
+    staged: false,
     lat: 17.4412,
     lng: 78.3910,
     targetLat: 17.4415,
     targetLng: 78.3914,
+    pts: [{ lat: 17.4415, lng: 78.3914 }],
     wpTotal: 3,
     wpIndex: 1,
     wpReached: 1
@@ -96,13 +110,31 @@ export function applySandboxCommand(commandType, payload = {}) {
     s.motion = 'S';
     s.navState = 'idle';
     s.navActive = false;
+    s.missionDone = false;
   } else if (commandType === 'cancel') {
     s.motion = 'S';
     s.navState = 'idle';
     s.navActive = false;
+    s.missionDone = false;
+    s.staged = false;
     s.wpTotal = 0;
     s.wpIndex = 0;
     s.wpReached = 0;
+  } else if (commandType === 'pause') {
+    s.motion = 'S';
+    s.navState = 'paused';
+    s.navActive = false;
+  } else if (commandType === 'resume' || commandType === 'start') {
+    s.motion = 'F';
+    s.navState = 'driving';
+    s.navActive = true;
+    s.staged = false;
+    s.missionDone = false;
+    if (!s.wpTotal && Array.isArray(s.pts) && s.pts.length) {
+      s.wpTotal = s.pts.length;
+      s.wpIndex = 0;
+      s.wpReached = 0;
+    }
   } else if (commandType === 'move') {
     const dir = String(payload.dir || 'S').toUpperCase();
     s.motion = ['F', 'B', 'L', 'R', 'S'].includes(dir) ? dir : 'S';
@@ -112,23 +144,35 @@ export function applySandboxCommand(commandType, payload = {}) {
     s.motion = 'F';
     s.navState = 'driving';
     s.navActive = true;
+    s.missionDone = false;
     s.targetLat = Number(payload.lat) || s.targetLat;
     s.targetLng = Number(payload.lng) || s.targetLng;
+    s.pts = [{ lat: s.targetLat, lng: s.targetLng }];
     s.wpTotal = payload.home ? 2 : 1;
     s.wpIndex = 0;
     s.wpReached = 0;
   } else if (commandType === 'route') {
     const pts = Array.isArray(payload.pts) ? payload.pts : [];
-    s.motion = 'F';
-    s.navState = 'driving';
-    s.navActive = true;
+    s.pts = pts.map((p) => ({ lat: Number(p.lat), lng: Number(p.lng) }));
+    s.wpTotal = pts.length + (payload.home ? 1 : 0);
+    s.wpIndex = 0;
+    s.wpReached = 0;
+    s.missionDone = false;
     if (pts[0]) {
       s.targetLat = Number(pts[0].lat) || s.targetLat;
       s.targetLng = Number(pts[0].lng) || s.targetLng;
     }
-    s.wpTotal = pts.length + (payload.home ? 1 : 0);
-    s.wpIndex = 0;
-    s.wpReached = 0;
+    if (payload.auto_start === false) {
+      s.motion = 'S';
+      s.navState = 'idle';
+      s.navActive = false;
+      s.staged = true;
+    } else {
+      s.motion = 'F';
+      s.navState = 'driving';
+      s.navActive = true;
+      s.staged = false;
+    }
   }
 
   APP_STATE.commands.unshift({

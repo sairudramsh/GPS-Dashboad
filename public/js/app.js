@@ -11,7 +11,7 @@ import {
 } from './api.js';
 import { initRover3D, updateRover3DTelemetry } from './rover3d.js';
 import { initCharts, updateLiveCharts, updateAnalyticsCharts } from './charts.js';
-import { initGpsMap, invalidateGpsMap, getGpsStatusState, updateGpsView } from './map.js';
+import { initGpsMap, invalidateGpsMap, getGpsStatusState, updateGpsView, refreshSavedGpsData } from './map.js';
 import { initRobotControl, updateControlAndSafetyView } from './control.js';
 import { initDiagnostics } from './diagnostics.js';
 
@@ -461,7 +461,7 @@ function ingestTelemetry(raw, receivedAtIso, online) {
   updateTopbarAndBanner();
   updateOverviewAndSensors(APP_STATE.lastTelemetry, APP_STATE.online);
   updateLiveCharts(APP_STATE.history);
-  updateGpsView(APP_STATE.lastTelemetry, APP_STATE.online);
+  updateGpsView(APP_STATE.lastTelemetry, APP_STATE.online, APP_STATE.commands);
   updateControlAndSafetyView(APP_STATE.lastTelemetry, APP_STATE.online);
   updateRover3DTelemetry(APP_STATE.lastTelemetry, APP_STATE.online);
   renderTelemetryHistoryTable();
@@ -496,7 +496,17 @@ function generatePreviewPacket() {
   }
 
   if (scenario === 'obstacle') {
-    s.motion = 'S';
+    const phases = [
+      { motion: 'S', obs: 'OBSTACLE DETECTED', nav: 'stopping', act: 'Obstacle detected < 25 cm', res: 'Stopping motors' },
+      { motion: 'S', obs: 'STOPPING', nav: 'stopping', act: 'Motors stopped', res: 'Preparing rear check' },
+      { motion: 'S', obs: 'CHECKING REAR', nav: 'checking_rear', act: 'Checking rear ultrasonic clearance', res: 'Rear 88 cm (clear)' },
+      { motion: 'B', obs: 'REVERSING', nav: 'avoiding_back', act: 'Reversing briefly', res: 'Clearing front obstacle' },
+      { motion: 'R', obs: 'TURNING', nav: 'avoiding_turn', act: 'Controlled right turn', res: 'Turning away' },
+      { motion: 'S', obs: 'RECHECKING', nav: 'rechecking', act: 'Rechecking front sensor', res: 'Checking path' },
+      { motion: 'S', obs: 'OPERATOR REQUIRED', nav: 'operator_required', act: 'Recovery halted in test scenario', res: 'Operator intervention required' }
+    ];
+    const p = phases[(demoStep - 1) % phases.length];
+    s.motion = p.motion;
     return {
       temperature: 29.1,
       humidity: 60.2,
@@ -508,8 +518,17 @@ function generatePreviewPacket() {
       front_cm: 14,
       rear_cm: 88,
       gps: { valid: true, lat: s.lat, lng: s.lng, satellites: 7, speed_kmph: 0, altitude_m: 542.1 },
-      robot: { motion: 'S', obstacle_front: true, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -59 },
-      nav: { state: 'avoiding_back', active: s.navActive, mission_done: false, wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 18.2, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
+      robot: {
+        motion: p.motion,
+        obstacle_front: true,
+        obstacle_rear: false,
+        obstacle_state: p.obs,
+        recovery_action: p.act,
+        recovery_result: p.res,
+        uptime_s: demoStep * 2,
+        wifi_rssi: -59
+      },
+      nav: { state: p.nav, active: p.nav !== 'operator_required' && s.navActive, mission_done: false, wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 18.2, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
     };
   }
 
@@ -542,8 +561,17 @@ function generatePreviewPacket() {
     front_cm: frontCm,
     rear_cm: 94,
     gps: { valid: true, lat: s.lat, lng: s.lng, satellites: 8, speed_kmph: s.motion === 'F' ? 1.4 : 0, altitude_m: 542.1 },
-    robot: { motion: s.motion, obstacle_front: frontCm < 25, obstacle_rear: false, uptime_s: demoStep * 2, wifi_rssi: -57 },
-    nav: { state: s.navState, active: s.navActive, mission_done: false, wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 24.5, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
+    robot: {
+      motion: s.motion,
+      obstacle_front: frontCm < 25,
+      obstacle_rear: false,
+      obstacle_state: frontCm < 25 ? 'OBSTACLE DETECTED' : 'CLEAR',
+      recovery_action: 'None',
+      recovery_result: 'Path clear',
+      uptime_s: demoStep * 2,
+      wifi_rssi: -57
+    },
+    nav: { state: s.navState, active: s.navActive, mission_done: Boolean(s.missionDone), wp_total: s.wpTotal, wp_index: s.wpIndex, wp_reached: s.wpReached, heading: 84, target_lat: s.targetLat, target_lng: s.targetLng, distance_m: 24.5, bearing: 82, start_lat: 17.4412, start_lng: 78.3910 }
   };
 }
 
@@ -627,6 +655,9 @@ async function refreshSessionAndHealth() {
     document.getElementById('cfgCloudStatus').textContent = 'API UNREACHABLE';
   }
   updateAuthUi();
+  if (APP_STATE.auth.authenticated) {
+    await refreshSavedGpsData();
+  }
 }
 
 function initCamera() {
@@ -842,6 +873,7 @@ function initFormsAndModals() {
         document.getElementById('cfgDeviceHealth').textContent = r.data.device.health;
       }
     } catch { /* ignore */ }
+    await refreshSavedGpsData();
     pollOnce();
   });
 

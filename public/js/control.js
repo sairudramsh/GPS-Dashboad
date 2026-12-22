@@ -1,12 +1,32 @@
 import { HARDWARE_SPEC } from './config.js';
-import { APP_STATE, persistSettings, addLocalEvent, playObstacleTone, playWarningTone } from './state.js';
-import { dispatchRobotCommand } from './api.js';
+import { APP_STATE, persistSettings, addLocalEvent, playObstacleTone, playWarningTone, formatTime } from './state.js';
+import { dispatchRobotCommand, ackCloudObstacleEvent } from './api.js';
 
 let heldDir = null;
 let holdTimer = null;
 let notifyFn = () => {};
-let lastFrontBlocked = false;
-let lastRearBlocked = false;
+let lastObsSignature = '';
+let obsSeq = 1;
+const localAckSet = new Set();
+
+const OBS_LOCAL_STORAGE_KEY = 'igris_obstacle_history_v1';
+
+function loadLocalObstacleHistory() {
+  try {
+    const raw = localStorage.getItem(OBS_LOCAL_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalObstacleHistory() {
+  try {
+    localStorage.setItem(OBS_LOCAL_STORAGE_KEY, JSON.stringify(APP_STATE.obstacleHistory.slice(0, 80)));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const MOTOR_MAP = {
   F: ['FORWARD', 'FORWARD', 'FORWARD', 'FORWARD'],
@@ -14,6 +34,31 @@ const MOTOR_MAP = {
   L: ['REVERSE', 'FORWARD', 'REVERSE', 'FORWARD'],
   R: ['FORWARD', 'REVERSE', 'FORWARD', 'REVERSE'],
   S: ['STOPPED', 'STOPPED', 'STOPPED', 'STOPPED']
+};
+
+const STATE_TONE = {
+  CLEAR: 'ok',
+  RESUMING: 'ok',
+  'CHECKING REAR': 'warn',
+  REVERSING: 'warn',
+  TURNING: 'warn',
+  RECHECKING: 'warn',
+  STOPPING: 'warn',
+  'OBSTACLE DETECTED': 'danger',
+  'RECOVERY FAILED': 'danger',
+  'OPERATOR REQUIRED': 'danger',
+  'SENSOR UNAVAILABLE': ''
+};
+
+const NAV_TO_OBS_STATE = {
+  stopping: 'STOPPING',
+  checking_rear: 'CHECKING REAR',
+  avoiding_back: 'REVERSING',
+  avoiding_turn: 'TURNING',
+  rechecking: 'RECHECKING',
+  resuming: 'RESUMING',
+  recovery_failed: 'RECOVERY FAILED',
+  operator_required: 'OPERATOR REQUIRED'
 };
 
 function setResponseText(txt) {
@@ -121,8 +166,155 @@ function updateEstopUi() {
   if (ctReset) ctReset.hidden = !APP_STATE.estop.active;
 }
 
+export function deriveObstacleState(telemetry, online) {
+  if (!online || !telemetry) return 'SENSOR UNAVAILABLE';
+  const staleMs = (APP_STATE.settings.thresholds.staleSec || 15) * 1000;
+  if (APP_STATE.lastSeenAt && (Date.now() - Date.parse(APP_STATE.lastSeenAt)) > staleMs && !APP_STATE.demoPreview) {
+    return 'SENSOR UNAVAILABLE';
+  }
+
+  const f = telemetry.front_cm;
+  const r = telemetry.rear_cm;
+  const fValid = typeof f === 'number' && f >= 0;
+  const rValid = typeof r === 'number' && r >= 0;
+  if (!fValid && !rValid) return 'SENSOR UNAVAILABLE';
+
+  const raw = telemetry.robot?.obstacle_state;
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.trim().toUpperCase().replace(/_/g, ' ');
+  }
+  const navMapped = NAV_TO_OBS_STATE[telemetry.nav?.state];
+  if (navMapped) return navMapped;
+  if (telemetry.robot?.obstacle_front || telemetry.robot?.obstacle_rear ||
+      (fValid && f < HARDWARE_SPEC.obstacleThresholdCm) ||
+      (rValid && r < HARDWARE_SPEC.obstacleThresholdCm)) {
+    return 'OBSTACLE DETECTED';
+  }
+  return 'CLEAR';
+}
+
+function coneColors(cm, online) {
+  if (!online || cm === null || cm === undefined || cm < 0) {
+    return { fill: 'rgba(148,163,184,0.18)', stroke: '#64748b', txt: '#94a3b8' };
+  }
+  const warnCm = APP_STATE.settings.thresholds.obstacleWarnCm || 45;
+  if (cm < HARDWARE_SPEC.obstacleThresholdCm) {
+    return { fill: 'rgba(239,68,68,0.34)', stroke: '#ef4444', txt: '#fecaca' };
+  }
+  if (cm <= warnCm) {
+    return { fill: 'rgba(245,158,11,0.30)', stroke: '#f59e0b', txt: '#fde68a' };
+  }
+  return { fill: 'rgba(16,185,129,0.24)', stroke: '#10b981', txt: '#6ee7b7' };
+}
+
+function renderObstacleSensor(distId, stateId, cm, online) {
+  const distEl = document.getElementById(distId);
+  const stateEl = document.getElementById(stateId);
+  if (!distEl || !stateEl) return;
+
+  if (!online || cm === null || cm === undefined || cm < 0) {
+    distEl.textContent = 'SENSOR UNAVAILABLE';
+    stateEl.textContent = online ? 'NO ECHO / UNAVAILABLE' : 'SENSOR UNAVAILABLE';
+    stateEl.className = 'state-pill';
+    return;
+  }
+
+  distEl.textContent = `${cm} cm`;
+  const warnCm = APP_STATE.settings.thresholds.obstacleWarnCm || 45;
+  if (cm < HARDWARE_SPEC.obstacleThresholdCm) {
+    stateEl.textContent = 'OBSTACLE DETECTED (< 25 cm)';
+    stateEl.className = 'state-pill danger';
+  } else if (cm <= warnCm) {
+    stateEl.textContent = 'APPROACHING THRESHOLD';
+    stateEl.className = 'state-pill warn';
+  } else {
+    stateEl.textContent = 'CLEAR';
+    stateEl.className = 'state-pill ok';
+  }
+}
+
+export function renderObstacleHistoryTable() {
+  const body = document.getElementById('obsHistBody');
+  if (!body) return;
+  body.innerHTML = '';
+
+  const cloudObs = (APP_STATE.events || [])
+    .filter((e) => e.category === 'obstacle')
+    .map((e) => {
+      const m = e.metadata || {};
+      const ack = Boolean(m.acknowledged || localAckSet.has(String(e.id)));
+      return {
+        id: e.id,
+        cloud: typeof e.id === 'number',
+        at: e.created_at,
+        front_cm: m.front_cm ?? '—',
+        rear_cm: m.rear_cm ?? '—',
+        status: m.obstacle_state || e.title || 'OBSTACLE DETECTED',
+        action: m.recovery_action || '—',
+        result: m.recovery_result || e.message || '—',
+        acknowledged: ack
+      };
+    });
+
+  const merged = [...APP_STATE.obstacleHistory, ...cloudObs]
+    .sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0))
+    .slice(0, 50);
+
+  if (!merged.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 8;
+    td.className = 'muted-label';
+    td.textContent = 'No obstacle events recorded yet.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const ev of merged) {
+    const tr = document.createElement('tr');
+    const fmtCm = (v) => (typeof v === 'number' ? (v >= 0 ? `${v} cm` : 'UNAVAIL') : String(v));
+    const vals = [
+      String(ev.id),
+      formatTime(ev.at),
+      fmtCm(ev.front_cm),
+      fmtCm(ev.rear_cm),
+      ev.status,
+      ev.action,
+      ev.result
+    ];
+    vals.forEach((v) => {
+      const td = document.createElement('td');
+      td.textContent = v;
+      tr.appendChild(td);
+    });
+    const tdAck = document.createElement('td');
+    if (ev.acknowledged) {
+      tdAck.innerHTML = '<span class="state-pill ok">ACK</span>';
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-gold btn-xs';
+      btn.textContent = 'Acknowledge';
+      btn.onclick = async () => {
+        ev.acknowledged = true;
+        localAckSet.add(String(ev.id));
+        saveLocalObstacleHistory();
+        if (ev.cloud && APP_STATE.settings.mode === 'cloud' && APP_STATE.auth.authenticated) {
+          try { await ackCloudObstacleEvent(APP_STATE.settings.deviceId, ev.id); } catch { /* local fallback marked */ }
+        }
+        renderObstacleHistoryTable();
+      };
+      tdAck.appendChild(btn);
+    }
+    tr.appendChild(tdAck);
+    body.appendChild(tr);
+  }
+}
+
 export function initRobotControl(onNotify) {
   if (typeof onNotify === 'function') notifyFn = onNotify;
+  APP_STATE.obstacleHistory = loadLocalObstacleHistory();
 
   document.querySelectorAll('.dpad-btn').forEach((btn) => {
     const dir = btn.dataset.dir;
@@ -171,6 +363,21 @@ export function initRobotControl(onNotify) {
   document.getElementById('overviewEstopReset')?.addEventListener('click', resetEmergencyStop);
   document.getElementById('ctrlEstopResetBtn')?.addEventListener('click', resetEmergencyStop);
 
+  document.getElementById('obsAckAllBtn')?.addEventListener('click', async () => {
+    for (const ev of APP_STATE.obstacleHistory) ev.acknowledged = true;
+    for (const ev of (APP_STATE.events || [])) {
+      if (ev.category === 'obstacle') {
+        localAckSet.add(String(ev.id));
+        if (typeof ev.id === 'number' && APP_STATE.settings.mode === 'cloud' && APP_STATE.auth.authenticated) {
+          try { await ackCloudObstacleEvent(APP_STATE.settings.deviceId, ev.id); } catch { /* ignore */ }
+        }
+      }
+    }
+    saveLocalObstacleHistory();
+    renderObstacleHistoryTable();
+    notifyFn('Alerts acknowledged', 'All recorded obstacle events marked acknowledged.', 'ok');
+  });
+
   const audioToggle = document.getElementById('audioAlertToggle');
   if (audioToggle) {
     audioToggle.checked = Boolean(APP_STATE.settings.audioAlert);
@@ -182,32 +389,7 @@ export function initRobotControl(onNotify) {
   }
 
   updateEstopUi();
-}
-
-function renderObstacleSensor(distId, stateId, cm, online) {
-  const distEl = document.getElementById(distId);
-  const stateEl = document.getElementById(stateId);
-  if (!distEl || !stateEl) return;
-
-  if (!online || cm === null || cm === undefined || cm < 0) {
-    distEl.textContent = 'NO ECHO / UNAVAILABLE';
-    stateEl.textContent = 'UNAVAILABLE';
-    stateEl.className = 'state-pill';
-    return;
-  }
-
-  distEl.textContent = `${cm} cm`;
-  const warnCm = APP_STATE.settings.thresholds.obstacleWarnCm || 45;
-  if (cm < HARDWARE_SPEC.obstacleThresholdCm) {
-    stateEl.textContent = 'OBSTACLE DETECTED (< 25 cm)';
-    stateEl.className = 'state-pill danger';
-  } else if (cm <= warnCm) {
-    stateEl.textContent = 'APPROACHING THRESHOLD';
-    stateEl.className = 'state-pill warn';
-  } else {
-    stateEl.textContent = 'CLEAR';
-    stateEl.className = 'state-pill ok';
-  }
+  renderObstacleHistoryTable();
 }
 
 export function updateControlAndSafetyView(telemetry, online) {
@@ -235,27 +417,102 @@ export function updateControlAndSafetyView(telemetry, online) {
     box.className = `motor-box ${st === 'FORWARD' ? 'fwd' : st === 'REVERSE' ? 'rev' : ''}`;
   });
 
-  renderObstacleSensor('obsFrontDist', 'obsFrontState', telemetry?.front_cm, online);
-  renderObstacleSensor('obsRearDist', 'obsRearState', telemetry?.rear_cm, online);
+  const fCm = telemetry?.front_cm;
+  const rCm = telemetry?.rear_cm;
+  renderObstacleSensor('obsFrontDist', 'obsFrontState', fCm, online);
+  renderObstacleSensor('obsRearDist', 'obsRearState', rCm, online);
 
-  const fBlocked = Boolean(online && telemetry?.front_cm > 0 && telemetry.front_cm < HARDWARE_SPEC.obstacleThresholdCm);
-  const rBlocked = Boolean(online && telemetry?.rear_cm > 0 && telemetry.rear_cm < HARDWARE_SPEC.obstacleThresholdCm);
+  const fBlocked = Boolean(online && typeof fCm === 'number' && fCm >= 0 && fCm < HARDWARE_SPEC.obstacleThresholdCm);
+  const rBlocked = Boolean(online && typeof rCm === 'number' && rCm >= 0 && rCm < HARDWARE_SPEC.obstacleThresholdCm);
+  const fAvail = Boolean(online && typeof fCm === 'number' && fCm >= 0);
+  const rAvail = Boolean(online && typeof rCm === 'number' && rCm >= 0);
 
-  const fWarn = Boolean(online && telemetry?.front_cm >= HARDWARE_SPEC.obstacleThresholdCm && telemetry.front_cm <= (APP_STATE.settings.thresholds.obstacleWarnCm || 45));
-  const rWarn = Boolean(online && telemetry?.rear_cm >= HARDWARE_SPEC.obstacleThresholdCm && telemetry.rear_cm <= (APP_STATE.settings.thresholds.obstacleWarnCm || 45));
+  let dirLabel = 'SENSOR UNAVAILABLE';
+  if (online && (fAvail || rAvail)) {
+    if (fBlocked && rBlocked) dirLabel = 'FRONT & REAR';
+    else if (fBlocked) dirLabel = 'FRONT';
+    else if (rBlocked) dirLabel = 'REAR';
+    else dirLabel = 'NONE (CLEAR)';
+  }
+  const dirEl = document.getElementById('obsDirectionTxt');
+  if (dirEl) dirEl.textContent = dirLabel;
 
+  // Update top-view SVG
+  const fc = coneColors(fCm, online);
+  const rc = coneColors(rCm, online);
+  const fCone = document.getElementById('obsFrontCone');
+  const rCone = document.getElementById('obsRearCone');
+  const fSvgTxt = document.getElementById('obsSvgFrontTxt');
+  const rSvgTxt = document.getElementById('obsSvgRearTxt');
+  const dirSvgTxt = document.getElementById('obsSvgDirTxt');
+  if (fCone) { fCone.setAttribute('fill', fc.fill); fCone.setAttribute('stroke', fc.stroke); }
+  if (rCone) { rCone.setAttribute('fill', rc.fill); rCone.setAttribute('stroke', rc.stroke); }
+  if (fSvgTxt) {
+    fSvgTxt.textContent = online && fAvail ? `${fCm} cm` : 'UNAVAILABLE';
+    fSvgTxt.setAttribute('fill', fc.txt);
+  }
+  if (rSvgTxt) {
+    rSvgTxt.textContent = online && rAvail ? `${rCm} cm` : 'UNAVAILABLE';
+    rSvgTxt.setAttribute('fill', rc.txt);
+  }
+  if (dirSvgTxt) dirSvgTxt.textContent = `DIR: ${dirLabel}`;
+
+  // Update 10-state Obstacle Response FSM
+  const obsState = deriveObstacleState(telemetry, online);
+  const tone = STATE_TONE[obsState] || '';
+  const obsPill = document.getElementById('obsResponseStatePill');
+  if (obsPill) {
+    obsPill.textContent = obsState;
+    obsPill.className = `state-pill ${tone}`;
+  }
+  document.querySelectorAll('#obsStateSteps .obs-step-chip').forEach((chip) => {
+    const match = chip.dataset.obsState === obsState;
+    chip.className = match ? `obs-step-chip active ${tone}` : 'obs-step-chip';
+  });
+
+  const recAction = online ? (telemetry?.robot?.recovery_action || (obsState === 'CLEAR' ? 'None' : obsState)) : 'Unavailable';
+  const recResult = online ? (telemetry?.robot?.recovery_result || (obsState === 'CLEAR' ? 'Path clear' : 'Active')) : 'Unavailable';
+  const actEl = document.getElementById('obsRecoveryActionTxt');
+  const resEl = document.getElementById('obsRecoveryResultTxt');
+  if (actEl) actEl.textContent = recAction;
+  if (resEl) resEl.textContent = recResult;
+
+  // Trigger audio warning and record obstacle event transitions
+  const fWarn = Boolean(online && fAvail && fCm >= HARDWARE_SPEC.obstacleThresholdCm && fCm <= (APP_STATE.settings.thresholds.obstacleWarnCm || 45));
+  const rWarn = Boolean(online && rAvail && rCm >= HARDWARE_SPEC.obstacleThresholdCm && rCm <= (APP_STATE.settings.thresholds.obstacleWarnCm || 45));
   if ((fWarn || rWarn) && !fBlocked && !rBlocked) {
     playWarningTone('warn');
   }
 
-  if (fBlocked && !lastFrontBlocked) {
-    addLocalEvent('danger', 'obstacle', 'Front obstacle (< 25 cm)', `Front HC-SR04 measured ${telemetry.front_cm} cm.`);
-    playObstacleTone();
+  if (online && obsState !== 'CLEAR' && obsState !== 'SENSOR UNAVAILABLE' && obsState !== lastObsSignature) {
+    if (fBlocked || rBlocked || obsState === 'RECOVERY FAILED' || obsState === 'OPERATOR REQUIRED') {
+      playObstacleTone();
+    } else {
+      playWarningTone('warn');
+    }
+    const id = `OBS-${String(obsSeq++).padStart(4, '0')}`;
+    if (APP_STATE.demoPreview || APP_STATE.settings.mode === 'local') {
+      APP_STATE.obstacleHistory.unshift({
+        id,
+        at: new Date().toISOString(),
+        front_cm: fCm ?? -1,
+        rear_cm: rCm ?? -1,
+        status: obsState,
+        action: recAction,
+        result: recResult,
+        acknowledged: false
+      });
+      if (APP_STATE.obstacleHistory.length > 80) APP_STATE.obstacleHistory.pop();
+      saveLocalObstacleHistory();
+    }
+    addLocalEvent(
+      obsState === 'OPERATOR REQUIRED' || obsState === 'RECOVERY FAILED' ? 'critical' : 'danger',
+      'obstacle',
+      `Obstacle state: ${obsState}`,
+      `Front ${fAvail ? `${fCm} cm` : 'UNAVAIL'} · Rear ${rAvail ? `${rCm} cm` : 'UNAVAIL'} · ${recAction}`
+    );
   }
-  if (rBlocked && !lastRearBlocked) {
-    addLocalEvent('danger', 'obstacle', 'Rear obstacle (< 25 cm)', `Rear HC-SR04 measured ${telemetry.rear_cm} cm.`);
-    playObstacleTone();
-  }
-  lastFrontBlocked = fBlocked;
-  lastRearBlocked = rBlocked;
+  lastObsSignature = obsState;
+  renderObstacleHistoryTable();
 }
+

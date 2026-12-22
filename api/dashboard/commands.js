@@ -58,20 +58,32 @@ export default async function handler(req, res) {
     });
   }
 
-  const inserted = await supabaseRest('robot_commands', {
-    method: 'POST',
-    prefer: 'return=representation',
-    body: [{
-      device_id: deviceId,
-      command_type: check.commandType,
-      payload: check.payload,
-      status: 'pending',
-      priority: check.priority,
-      issued_by: auth.user.id,
-      issued_by_email: auth.user.email,
-      expires_at: check.expiresAt
-    }]
-  });
+  let inserted;
+  try {
+    inserted = await supabaseRest('robot_commands', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: [{
+        device_id: deviceId,
+        command_type: check.commandType,
+        payload: check.payload,
+        status: 'pending',
+        priority: check.priority,
+        issued_by: auth.user.id,
+        issued_by_email: auth.user.email,
+        expires_at: check.expiresAt
+      }]
+    });
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (String(err?.details?.code || '') === '23514' || msg.includes('robot_commands_command_type_check')) {
+      return sendJson(res, 409, {
+        ok: false,
+        error: `Run supabase/migrations/002_locations_routes_obstacle.sql in Supabase to enable "${check.commandType}" commands.`
+      });
+    }
+    throw err;
+  }
 
   const cmd = Array.isArray(inserted) ? inserted[0] : inserted;
 

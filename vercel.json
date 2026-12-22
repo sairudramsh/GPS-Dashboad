@@ -5,6 +5,11 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "trailingSlash": false,
+  "rewrites": [
+    { "source": "/api/dashboard/locations", "destination": "/api/dashboard/state?resource=locations" },
+    { "source": "/api/dashboard/routes", "destination": "/api/dashboard/state?resource=routes" },
+    { "source": "/api/dashboard/obstacle-ack", "destination": "/api/dashboard/history?resource=obstacle_ack" }
+  ],
   "functions": {
     "api/**/*.js": {
       "maxDuration": 10
