@@ -7,6 +7,12 @@ import {
   validateSavedLocation,
   validateSavedRoute
 } from '../api/_lib/validate.js';
+import {
+  createMeterRectangle,
+  computePolygonMetrics,
+  generateCoveragePath,
+  chunkWaypointsForFirmware
+} from '../public/js/coverage.js';
 
 test('validateTelemetryPayload accepts firmware JSON with null DHT11 and -1 ultrasonic', () => {
   const sample = {
@@ -96,4 +102,36 @@ test('validateSavedLocation and validateSavedRoute validate payloads cleanly', (
   });
   assert.equal(okRoute.ok, true);
   assert.equal(okRoute.data.waypoints[0].order, 1);
+});
+
+test('coverage planner builds 100-500m rectangle and fits ESP32 20-waypoint route cap', () => {
+  const rect200x300 = createMeterRectangle(17.4412, 78.391, 200, 300);
+  assert.equal(rect200x300.length, 4);
+  const metrics = computePolygonMetrics(rect200x300);
+  assert.ok(metrics.areaSqM > 59000 && metrics.areaSqM < 61000);
+  assert.ok(metrics.widthM >= 198 && metrics.widthM <= 202);
+  assert.ok(metrics.lengthM >= 298 && metrics.lengthM <= 302);
+
+  const singleMission = generateCoveragePath(rect200x300, {
+    orientation: 'ew',
+    spacingM: 15,
+    autoFitMaxWaypoints: true,
+    maxWaypointsPerMission: 20
+  });
+  assert.equal(singleMission.autoFitted, true);
+  assert.ok(singleMission.totalWaypoints <= 20);
+  assert.equal(singleMission.sectors.length, 1);
+
+  const rect500 = createMeterRectangle(17.4412, 78.391, 500, 500);
+  const multiSector = generateCoveragePath(rect500, {
+    orientation: 'ns',
+    spacingM: 25,
+    autoFitMaxWaypoints: false,
+    maxWaypointsPerMission: 20
+  });
+  assert.equal(multiSector.autoFitted, false);
+  assert.equal(multiSector.laneCount, 20);
+  assert.equal(multiSector.sectors.length, 2);
+  assert.equal(multiSector.sectors[0].length, 20);
+  assert.equal(chunkWaypointsForFirmware(multiSector.waypoints, 20).length, 2);
 });

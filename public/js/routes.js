@@ -211,6 +211,38 @@ function previewActiveRouteOnMap() {
   mapRef.fitBounds(bounds.pad(0.22));
 }
 
+export function setGeneratedRouteDraft(name, waypoints) {
+  APP_STATE.activeRoute = {
+    id: null,
+    name: String(name || 'Field Coverage Route').slice(0, 80),
+    waypoints: (waypoints || []).slice(0, HARDWARE_SPEC.maxWaypoints).map((w, idx) => ({
+      lat: Number(w.lat),
+      lng: Number(w.lng),
+      label: w.label || `Sweep ${idx + 1}`,
+      location_id: w.location_id || null
+    })),
+    returnHome: Boolean(document.getElementById('mapReturnHome')?.checked),
+    lifecycle: 'idle',
+    lastCommandId: null
+  };
+  const nameInp = document.getElementById('routeNameInput');
+  const metaEl = document.getElementById('routeMetaInfo');
+  const sel = document.getElementById('savedRouteSelect');
+  if (nameInp) nameInp.value = APP_STATE.activeRoute.name;
+  if (sel) sel.value = '';
+  if (metaEl) metaEl.textContent = `Generated field coverage draft (${APP_STATE.activeRoute.waypoints.length} waypoints).`;
+  renderRouteEditor();
+  updateRouteProgressUi(APP_STATE.lastTelemetry, APP_STATE.online, APP_STATE.commands);
+}
+
+export function triggerSaveCurrentRoute() {
+  return saveCurrentRoute({ asDuplicate: false });
+}
+
+export function triggerSendAndStartRoute() {
+  document.getElementById('startRouteBtn')?.click();
+}
+
 export async function refreshSavedRoutes() {
   const local = loadLocalRoutes();
   if (APP_STATE.settings.mode === 'cloud' && APP_STATE.cloudConfigured && APP_STATE.auth.authenticated) {

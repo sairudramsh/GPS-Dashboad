@@ -1,6 +1,10 @@
 import { APP_STATE } from './state.js';
 import { initSavedLocations, refreshSavedLocations } from './locations.js';
-import { initRoutePlanner, addRouteWaypoint, updateRouteProgressUi, refreshSavedRoutes } from './routes.js';
+import {
+  initRoutePlanner, addRouteWaypoint, updateRouteProgressUi, refreshSavedRoutes,
+  setGeneratedRouteDraft, triggerSaveCurrentRoute, triggerSendAndStartRoute
+} from './routes.js';
+import { initFieldCoverage } from './field_coverage.js';
 
 let map = null;
 let robotMarker = null;
@@ -29,8 +33,10 @@ function selectGpsTab(tabName) {
     b.setAttribute('aria-selected', String(active));
   });
   const planner = document.getElementById('gpsTabPlanner');
+  const coverage = document.getElementById('gpsTabCoverage');
   const locs = document.getElementById('gpsTabLocations');
   if (planner) planner.hidden = tabName !== 'planner';
+  if (coverage) coverage.hidden = tabName !== 'coverage';
   if (locs) locs.hidden = tabName !== 'locations';
 }
 
@@ -76,6 +82,14 @@ export function initGpsMap(onNotify) {
     onNotify: notifyFn,
     onAddWaypoint: (lat, lng, label, locId) => addRouteWaypoint(lat, lng, label, locId),
     onSelectPlannerTab: () => selectGpsTab('planner')
+  });
+
+  initFieldCoverage({
+    map,
+    onNotify: notifyFn,
+    onLoadRoute: (name, pts) => setGeneratedRouteDraft(name, pts),
+    onSaveRoute: () => triggerSaveCurrentRoute(),
+    onSendAndStart: () => triggerSendAndStartRoute()
   });
 }
 

@@ -385,8 +385,9 @@
               <!-- Tabbed Planner & Saved Locations -->
               <article class="panel">
                 <div class="subtab-bar" role="tablist" aria-label="GPS workspace panels">
-                  <button type="button" class="subtab-btn active" data-gps-tab="planner" role="tab" aria-selected="true">GPS Route Planner</button>
-                  <button type="button" class="subtab-btn" data-gps-tab="locations" role="tab" aria-selected="false">Saved Locations (<span id="savedLocCountBadge">0</span>)</button>
+                  <button type="button" class="subtab-btn active" data-gps-tab="planner" role="tab" aria-selected="true">Route Planner</button>
+                  <button type="button" class="subtab-btn" data-gps-tab="coverage" role="tab" aria-selected="false">Field Coverage</button>
+                  <button type="button" class="subtab-btn" data-gps-tab="locations" role="tab" aria-selected="false">Saved (<span id="savedLocCountBadge">0</span>)</button>
                 </div>
 
                 <!-- Tab A: Route Planner -->
@@ -441,7 +442,74 @@
                   </div>
                 </div>
 
-                <!-- Tab B: Saved GPS Locations -->
+                <!-- Tab B: Agricultural Field Area Coverage -->
+                <div id="gpsTabCoverage" class="gps-tab-pane" hidden>
+                  <div class="form-grid" style="gap:8px">
+                    <div class="muted-label">Mark a 100–500 m box or custom field polygon on the map to auto-generate a serpentine data-collection sweep path.</div>
+
+                    <div class="cov-preset-row" aria-label="Quick field distance presets">
+                      <button type="button" class="cov-preset-btn" data-cov-preset="100">100×100 m</button>
+                      <button type="button" class="cov-preset-btn" data-cov-preset="200">200×200 m</button>
+                      <button type="button" class="cov-preset-btn" data-cov-preset="300">300×300 m</button>
+                      <button type="button" class="cov-preset-btn" data-cov-preset="400">400×400 m</button>
+                      <button type="button" class="cov-preset-btn" data-cov-preset="500">500×500 m</button>
+                    </div>
+
+                    <div class="form-grid two-col" style="gap:8px">
+                      <label class="field"><span>Field Width E–W (m)</span><input id="covWidthInput" type="number" min="20" max="1000" step="10" value="200"></label>
+                      <label class="field"><span>Field Length N–S (m)</span><input id="covLengthInput" type="number" min="20" max="1000" step="10" value="200"></label>
+                    </div>
+
+                    <div class="btn-row">
+                      <button id="covBoxPickBtn" type="button" class="btn btn-cyan btn-sm">Click Map: Mark 100–500 m Box</button>
+                      <button id="covBoxRobotBtn" type="button" class="btn btn-ghost btn-sm">Mark at Robot GPS</button>
+                    </div>
+                    <div class="btn-row">
+                      <button id="covPolyPickBtn" type="button" class="btn btn-ghost btn-sm">Draw Custom Polygon</button>
+                      <button id="covPolyUndoBtn" type="button" class="btn btn-ghost btn-xs" hidden>Undo Corner</button>
+                      <button id="covPolyFinishBtn" type="button" class="btn btn-gold btn-xs" hidden>Finish Polygon</button>
+                      <button id="covClearBtn" type="button" class="btn btn-ghost btn-xs">Clear Field</button>
+                    </div>
+
+                    <div class="sub-box" style="margin-top:4px">
+                      <div class="form-grid two-col" style="gap:8px">
+                        <label class="field">
+                          <span>Sweep Direction</span>
+                          <select id="covOrientationSelect">
+                            <option value="ew">East–West Rows</option>
+                            <option value="ns">North–South Rows</option>
+                          </select>
+                        </label>
+                        <label class="field">
+                          <span>Row Spacing (m)</span>
+                          <input id="covSpacingInput" type="number" min="5" max="250" step="5" value="25">
+                        </label>
+                      </div>
+                      <label class="check-inline"><input type="checkbox" id="covAutoFitCheck" checked> Auto-fit ≤ 20 waypoints (single ESP32 /route mission)</label>
+                      <button id="covGenerateBtn" type="button" class="btn btn-gold btn-sm full-width">Generate &amp; Load Sweep Path</button>
+                    </div>
+
+                    <dl class="kv-list" id="covSummaryBox">
+                      <div><dt>Field Area</dt><dd id="covAreaTxt">No field area selected</dd></div>
+                      <div><dt>Bounding Box</dt><dd id="covDimsTxt">—</dd></div>
+                      <div><dt>Sweep Grid</dt><dd id="covPassesTxt">—</dd></div>
+                      <div><dt>Survey Path</dt><dd id="covDistTxt">—</dd></div>
+                    </dl>
+
+                    <label id="covSectorRow" class="field" hidden>
+                      <span>Multi-Sector Pass (Dense Spacing &gt; 20 Waypoints)</span>
+                      <select id="covSectorSelect"></select>
+                    </label>
+
+                    <div class="btn-stack">
+                      <button id="covSendStartBtn" type="button" class="btn btn-gold btn-sm full-width">Send &amp; Start Field Coverage (/route)</button>
+                      <button id="covSaveRouteBtn" type="button" class="btn btn-ghost btn-xs full-width">Save Coverage Path to Saved Routes</button>
+                    </div>
+                    <p class="honest-note">While traversing the sweep path, the ESP32 samples DHT11, MQ-135 gas %, soil moisture, ultrasonic obstacles, and GPS every 2.5 s into Analytics &amp; CSV export.</p>
+                  </div>
+                </div>
+
+                <!-- Tab C: Saved GPS Locations -->
                 <div id="gpsTabLocations" class="gps-tab-pane" hidden>
                   <div class="form-grid" style="gap:8px">
                     <div class="btn-row">

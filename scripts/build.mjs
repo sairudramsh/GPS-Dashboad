@@ -16,6 +16,9 @@ const REQUIRED_PUBLIC = [
   'js/rover3d.js',
   'js/charts.js',
   'js/map.js',
+  'js/coverage.js',
+  'js/locations.js',
+  'js/routes.js',
   'js/control.js',
   'js/diagnostics.js'
 ];
